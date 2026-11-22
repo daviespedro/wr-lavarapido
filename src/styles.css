@@ -295,3 +295,31 @@ tfoot td:last-child { color: #ff2e43; }
   .record-list .managed-transaction { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; }
   .managed-description { grid-column: 1 / -1; grid-row: 1; }
 }
+
+.print-logo { position: relative; flex: 0 0 auto; width: 170px; aspect-ratio: 228 / 94; overflow: hidden; background: #f1f1f1; border-radius: 8px; }
+.print-logo img { position: absolute; max-width: none; width: 856.14035%; height: auto; left: -33.77193%; top: -184.04255%; }
+.closing-print-header { position: relative; }
+.closing-print-header > .print-logo { position: absolute; top: 0; right: 0; }
+.print-report .closing-print-header { min-height: 80px; padding-right: 185px; }
+.receipt-dialog { margin: auto; width: min(720px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px; color: #efeff1; }
+.receipt-dialog::backdrop { background: #000b; }
+.receipt-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-bottom: 2px solid #777; padding-bottom: 16px; margin-bottom: 20px; }
+.receipt-header h1 { font-size: 24px; font-weight: 700; }
+.receipt-header h2 { font-size: 20px; margin-top: 12px; }
+.receipt-document dl { margin: 18px 0; }
+.receipt-document dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; }
+.receipt-document dd { text-align: right; }
+.receipt-document table { width: 100%; min-width: 0; margin-bottom: 20px; }
+.receipt-document th, .receipt-document td { white-space: normal; overflow-wrap: anywhere; padding: 10px 6px; }
+.receipt-signature { border-top: 1px solid #888; padding-top: 8px; margin-top: 48px; text-align: center; }
+.receipt-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+@media (max-width: 480px) { .receipt-header { flex-wrap: wrap; } }
+@media print {
+  .printing-receipt > :not(.receipt-dialog), .printing-receipt dialog:not(.receipt-dialog) { display: none !important; }
+  .printing-receipt .receipt-dialog { display: block !important; position: static; margin: 0; padding: 0; width: 100%; max-width: none; max-height: none; overflow: visible; border: 0; box-shadow: none; background: white; color: black; font-family: Arial, sans-serif; }
+  .printing-receipt .receipt-dialog::backdrop { display: none; }
+  .receipt-document p { margin: 12px 0; }
+  .receipt-document th, .receipt-document td { color: black; border-bottom: 1px solid #aaa; }
+  .receipt-document { break-inside: avoid; }
+  .receipt-header { flex-wrap: nowrap; }
+}

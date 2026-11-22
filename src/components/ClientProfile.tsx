@@ -1,3 +1,4 @@
+import { ReceiptButton } from './ReceiptButton';
 import { DeleteServiceButton } from './DeleteServiceButton';
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Trash2, X } from 'lucide-react';
@@ -74,7 +75,7 @@ export function ClientProfile({ client, db, onClose, onClientChanged }: { client
     })}</ul>
     <button className="secondary mb-4" type="button" onClick={() => setAdding(true)}>+ Adicionar Veículo</button>
     <h3>Histórico de serviços</h3>
-    {history.length ? <ul className="record-list">{history.map(service => <li key={service.id}><span>{service.description}{service.model && ` — ${service.model} (${service.plate || 'Sem placa'})`} · {service.date.split('-').reverse().join('/')}</span><strong>{currency(service.amount)}</strong><DeleteServiceButton id={service.id} compact/></li>)}</ul> : <p className="muted">Ainda não há serviços concluídos para este cliente.</p>}
+    {history.length ? <ul className="record-list">{history.map(service => <li key={service.id}><span>{service.description}{service.model && ` — ${service.model} (${service.plate || 'Sem placa'})`} · {service.date.split('-').reverse().join('/')}</span><strong>{currency(service.amount)}</strong><ReceiptButton serviceId={service.id} client={client}/><DeleteServiceButton id={service.id} compact/></li>)}</ul> : <p className="muted">Ainda não há serviços concluídos para este cliente.</p>}
     <footer className="flex justify-end mt-4">
       <button className="secondary danger-outline" type="button" onClick={() => {
         if (window.confirm('Deseja excluir este cliente? Os atendimentos e lançamentos do Caixa serão preservados.')) {

@@ -1,3 +1,4 @@
+import { ReceiptButton } from './ReceiptButton';
 import { DeleteServiceButton } from './DeleteServiceButton';
 import { useEffect, useRef, useState } from 'react';
 import { X, Check, ArrowRight, Wallet } from 'lucide-react';
@@ -29,6 +30,7 @@ export function VehicleDialog({ vehicle, incomeRecorded, onClose, onStatus, onFi
       <a className="secondary whatsapp-link w-full" href={completionUrl(vehicle.client)} target="_blank" rel="noopener noreferrer">Abrir aviso de retirada no WhatsApp</a>
       <button className="primary w-full" disabled={!payment}><Wallet size={18}/> Fechar atendimento</button>
     </form>}
+    <div className="mt-4"><ReceiptButton serviceId={vehicle.id} client={vehicle.client}/></div>
     <DeleteServiceButton id={vehicle.id}/>
   </div></dialog>;
 }
