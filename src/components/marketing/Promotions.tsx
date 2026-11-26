@@ -33,9 +33,23 @@ export function Promotions() {
       <h2>{marketing.promotions.some(item => item.id === editing.id) ? 'Editar promoção' : 'Criar promoção'}</h2>
       <label>Título<input name="title" defaultValue={editing.title} maxLength={120} required/></label>
       <label>Descrição<textarea name="description" defaultValue={editing.description} maxLength={1200}/></label>
-      <fieldset><legend>Serviços participantes</legend><div className="choice-grid">{catalog.map(service => <label key={service.id} className="choice">
-        <input type="checkbox" name="services" value={service.id} defaultChecked={editing.serviceIds.includes(service.id)}/>{service.name}
-      </label>)}</div></fieldset>
+      <fieldset className="field-stack"><legend>Serviços participantes</legend>
+        <label className="choice"><input type="checkbox" disabled={!catalog.length}
+          checked={catalog.length > 0 && catalog.every(service => editing.serviceIds.includes(service.id))}
+          ref={input => { if (input) input.indeterminate = catalog.some(service => editing.serviceIds.includes(service.id)) && !catalog.every(service => editing.serviceIds.includes(service.id)); }}
+          onChange={event => {
+            const checked = event.currentTarget.checked;
+            setEditing(current => current && ({ ...current, serviceIds: checked ? catalog.map(service => service.id) : [] }));
+          }}/><strong>Todos os serviços</strong></label>
+        <p className="muted" aria-live="polite">{catalog.filter(service => editing.serviceIds.includes(service.id)).length} de {catalog.length} serviços selecionados</p>
+        <div className="choice-grid">{catalog.map(service => <label key={service.id} className="choice">
+          <input type="checkbox" name="services" value={service.id} checked={editing.serviceIds.includes(service.id)} onChange={event => {
+            const checked = event.currentTarget.checked;
+            setEditing(current => current && ({ ...current, serviceIds: checked ? [...current.serviceIds, service.id] : current.serviceIds.filter(id => id !== service.id) }));
+          }}/>{service.name}
+        </label>)}</div>
+        {!catalog.length && <p className="muted">Adicione serviços no catálogo para selecionar os participantes.</p>}
+      </fieldset>
       <label>Tipo de oferta<select name="mode" defaultValue={editing.mode}><option value="price">Preço promocional em reais</option><option value="percent">Desconto percentual</option></select></label>
       <label>Valor da oferta (R$ ou % conforme o tipo)<input name="value" inputMode="decimal" defaultValue={editing.value ? (editing.mode === 'price' ? (editing.value / 100).toFixed(2) : editing.value) : ''} required/></label>
       <fieldset><legend>Dias da semana · São Paulo</legend><div className="choice-grid">{weekdays.map((day, index) => <label className="choice" key={day}>
