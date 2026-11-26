@@ -1,5 +1,5 @@
 import type { Client, Database, ServiceType, Vehicle } from './types';
-import { clientsByPlate } from './business';
+import { clientsByPlate, visitKey } from './business';
 import { serviceName, services as defaultServices } from './data';
 
 export interface Promotion {
@@ -155,7 +155,7 @@ export function customerRanking(db: Database, start = '', end = '', today = saoP
     const filtered = records.filter(vehicle => (!start || dayOf(vehicle) >= start) && (!end || dayOf(vehicle) <= end));
     const dates = records.map(dayOf).sort();
     // An explicit visit ID lets multiple services share one visit. Legacy entries remain separate.
-    const visits = new Set(filtered.map(vehicle => vehicle.visitId ? dayOf(vehicle) + `:` + vehicle.visitId : vehicle.id)).size;
+    const visits = new Set(filtered.map(visitKey)).size;
     const spent = filtered.reduce((total, vehicle) => total + vehicle.amount, 0);
     const counts = new Map<string, number>();
     for (const vehicle of filtered) counts.set(serviceName(vehicle), (counts.get(serviceName(vehicle)) ?? 0) + 1);
@@ -175,14 +175,21 @@ export function publicCatalog(catalog: ServiceType[], promotions: Promotion[]): 
       .filter(promotion => promotion.serviceIds.length > 0) };
 
 }
-export function catalogLink(catalog: ServiceType[], promotions: Promotion[]) {
-  const json = JSON.stringify(publicCatalog(catalog, promotions));
+export function catalogLink(catalog: ServiceType[], promotions: Promotion[], illustrations: Record<string, string>, includeCustomPhotos = true) {
+  const snapshot = publicCatalog(catalog, promotions);
+  const services = snapshot.services.map(({ photo, ...service }) => {
+    if (photo && Object.hasOwn(illustrations, service.id) && photo === illustrations[service.id]) {
+      return { ...service, illustration: 1 };
+    }
+    return { ...service, photo: includeCustomPhotos ? photo : undefined };
+  });
+  const json = JSON.stringify({ ...snapshot, services });
   const bytes = new TextEncoder().encode(json);
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return window.location.origin + '/catalogo#' + btoa(binary);
 }
-export function decodeCatalog(hash: string): PublicCatalog {
+export function decodeCatalog(hash: string, illustrations: Record<string, string>): PublicCatalog {
   const bytes = Uint8Array.from(atob(hash.replace(/^#/, '')), char => char.charCodeAt(0));
   const data = JSON.parse(new TextDecoder().decode(bytes)) as PublicCatalog;
   if (!data || data.version !== 1 || !Array.isArray(data.services) || !data.services.every(service => service && typeof service.id === 'string'
@@ -191,6 +198,10 @@ export function decodeCatalog(hash: string): PublicCatalog {
     && (service.suggestedAmount === undefined || (Number.isSafeInteger(service.suggestedAmount) && service.suggestedAmount > 0)))) throw new Error('Link de catálogo inválido.');
   validateMarketing({ ...emptyMarketing(), promotions: data.promotions });
   for (const promotion of data.promotions) validatePromotion(promotion, data.services);
-  return publicCatalog(data.services, data.promotions);
+  const services = data.services.map(service =>
+    !service.photo && 'illustration' in service && service.illustration === 1 && Object.hasOwn(illustrations, service.id)
+      ? { ...service, photo: illustrations[service.id] }
+      : service);
+  return publicCatalog(services, data.promotions);
 }
 export const safePhoto = (value: string) => typeof value === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(value) && value.length <= 180000;

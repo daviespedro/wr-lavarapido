@@ -3,7 +3,7 @@ import { Yard } from '../components/Yard';
 import { Phone, UserRound, Car, Hash, Sparkles, Plus, Settings, Wallet } from 'lucide-react';
 import { PageHeading, Notice } from '../components/Layout';
 import { ServiceCatalogDialog } from '../components/ServiceCatalogDialog';
-import { digits, normalizePlate, phoneLabel } from '../lib/format';
+import { digits, normalizePlate, numberLabel, parseMoney, phoneLabel } from '../lib/format';
 import { commitDatabase, readCatalog, useDatabase } from '../lib/store';
 import { clientsByPlate, registerVehicle } from '../lib/business';
 import type { ReceptionInput } from '../lib/types';
@@ -13,8 +13,11 @@ export function Reception() {
   const { db, catalog, error: storageError } = useDatabase();
   const [form, setForm] = useState<ReceptionForm>(emptyForm);
   const [managing, setManaging] = useState(false);
-  const serviceId = catalog.some(service => service.id === form.serviceId) ? form.serviceId : catalog[0]?.id ?? '';
-  const [amount, setAmount] = useState('');
+  const service = catalog.find(item => item.id === form.serviceId) ?? catalog[0];
+  const serviceId = service?.id ?? '';
+  const [customPrice, setCustomPrice] = useState<{ serviceId: string; value: string } | null>(null);
+  const suggestedPrice = service?.suggestedAmount === undefined ? '' : numberLabel(service.suggestedAmount);
+  const amount = customPrice?.serviceId === serviceId ? customPrice.value : suggestedPrice;
   const [notice, setNotice] = useState<{ message: string; error?: boolean } | null>(null);
   const knownVehicles = [...clientsByPlate(db).values()].filter(vehicle => vehicle.phone === form.phone);
   function changePlate(value: string) {
@@ -36,8 +39,8 @@ export function Reception() {
   function submit(event: React.FormEvent) {
     event.preventDefault();
     try {
-      commitDatabase(current => registerVehicle(current, { ...form, serviceId, amount: /^\d+(?:[.,]\d{1,2})?$/.test(amount) ? Math.round(Number(amount.replace(',', '.')) * 100) : NaN }, crypto.randomUUID(), new Date().toISOString(), readCatalog()));
-      setForm(emptyForm); setAmount(''); setNotice({ message: 'Entrada registrada no pátio. O pagamento será lançado no fechamento.' });
+      commitDatabase(current => registerVehicle(current, { ...form, serviceId, amount: parseMoney(amount) }, crypto.randomUUID(), new Date().toISOString(), readCatalog()));
+      setForm(emptyForm); setCustomPrice(null); setNotice({ message: 'Entrada registrada no pátio. O pagamento será lançado no fechamento.' });
     } catch (error) { setNotice({ message: (error as Error).message, error: true }); }
   }
   return <>
@@ -62,14 +65,13 @@ export function Reception() {
         </div>
         <select id="service" value={serviceId} onChange={event => {
           update('serviceId', event.target.value);
-          const suggested = catalog.find(service => service.id === event.target.value)?.suggestedAmount;
-          if (suggested !== undefined) setAmount((suggested / 100).toFixed(2));
+          setCustomPrice(null);
         }}>
           {!catalog.length && <option value="">Nenhum serviço cadastrado</option>}
           {catalog.map(service => <option value={service.id} key={service.id}>{service.name}</option>)}
         </select>
       </div>
-      <div className="field"><label htmlFor="amount"><Wallet size={15}/> VALOR (R$)</label><input id="amount" name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0,00" value={amount} onChange={e => setAmount(e.target.value)} required/></div>
+      <div className="field"><label htmlFor="amount"><Wallet size={15}/> VALOR (R$)</label><input id="amount" name="amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={e => setCustomPrice({ serviceId, value: e.target.value })} required/></div>
       <div className="field md:col-span-2"><label htmlFor="visit-id">AGRUPAR NA MESMA VISITA (OPCIONAL)</label><input id="visit-id" placeholder="Ex.: Ana-26nov — use a mesma referência nos serviços desta visita"
         value={form.visitId ?? ''} onChange={event => update('visitId', event.target.value)}/></div>
       <div className="flex items-end md:col-span-2"><button className="primary w-full" disabled={!!storageError || !serviceId}><Plus size={19}/> REGISTRAR ENTRADA</button></div>

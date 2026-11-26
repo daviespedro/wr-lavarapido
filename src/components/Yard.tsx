@@ -4,6 +4,7 @@ import { VehicleCard } from './VehicleCard';
 import { VehicleDialog } from './VehicleDialog';
 import { completionUrl } from '../lib/whatsapp';
 import { localDate } from '../lib/format';
+import { matchesCustomer } from '../lib/customer-search';
 import { commitDatabase, useDatabase } from '../lib/store';
 import { finishVehicle, hasVehicleIncome } from '../lib/business';
 import type { PaymentPart, VehicleStatus } from '../lib/types';
@@ -17,6 +18,8 @@ const groups: { status: VehicleStatus; label: string }[] = [
 export function Yard() {
   const { db } = useDatabase();
   const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const matches = db.vehicles.filter(vehicle => matchesCustomer(query, vehicle.client, [vehicle.client]));
   const [notice, setNotice] = useState<{ message: string; error?: boolean } | null>(null);
   const selectedVehicle = db.vehicles.find(vehicle => vehicle.id === selected);
   function updateStatus(status: VehicleStatus) {
@@ -40,8 +43,12 @@ export function Yard() {
   return <>
     {notice && <Notice {...notice} onClose={() => setNotice(null)}/>}
     <section className="yard" aria-labelledby="yard-title"><h2 id="yard-title">Veículos no pátio</h2><p className="muted yard-count">{db.vehicles.length} {db.vehicles.length === 1 ? 'carro em atendimento' : 'carros em atendimento'}</p>
+      {(db.vehicles.length > 0 || query) && <div className="field my-4"><label htmlFor="yard-search">Buscar no pátio</label>
+        <input id="yard-search" type="search" placeholder="Nome, telefone, placa ou modelo" value={query} onChange={e => setQuery(e.target.value)}/></div>}
+      {query && !matches.length && <p role="status">Nenhum veículo encontrado para esta busca.</p>}
       {groups.map(({ status, label }, index) => {
-        const vehicles = db.vehicles.filter(vehicle => vehicle.status === status);
+        const vehicles = matches.filter(vehicle => vehicle.status === status);
+        if (query && !vehicles.length) return null;
         const headingId = `yard-group-${index}`;
         return <section className="yard-group" key={status} aria-labelledby={headingId}>
           <h3 id={headingId}>{label} <span className="muted">({vehicles.length})</span></h3>

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmptyDatabase } from '../src/lib/data';
 import { registerVehicle, finishVehicle } from '../src/lib/business';
-import { saoPauloDay, emptyMarketing, promotionValid, servicePrice, savePromotion, promotionsOverlap, customerRanking, validateMarketing, publicCatalog, type Promotion } from '../src/lib/marketing';
+import { saoPauloDay, emptyMarketing, promotionValid, servicePrice, savePromotion, promotionsOverlap, customerRanking, validateMarketing, publicCatalog, catalogLink, decodeCatalog, type Promotion } from '../src/lib/marketing';
 
 const service = { id: 'lavagem', name: 'Lavagem Completa', suggestedAmount: 7000 };
 const promotion: Promotion = {
@@ -88,4 +88,23 @@ test('public catalog excludes hidden services and removes their promotion refere
   assert.deepEqual(shared.services.map(item => item.id), ['simple']);
   assert.deepEqual(shared.promotions[0].serviceIds, ['simple']);
   assert.deepEqual(publicCatalog([hidden], [promotion]).promotions, []);
+});
+
+test('shared links restore built-in illustrations, keep custom photos optional and read legacy copies', t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { origin: 'https://example.test' } } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const illustration = 'data:image/jpeg;base64,' + 'A'.repeat(9000);
+  const custom = 'data:image/png;base64,AAAA';
+  const images = { lavagem: illustration };
+  const menu = [{ ...service, photo: illustration }, { id: 'extra', name: 'Serviço com foto', photo: custom }];
+  const hash = (include: boolean) => new URL(catalogLink(menu, [promotion], images, include)).hash;
+  assert.ok(hash(true).length < 1500);
+  assert.deepEqual(decodeCatalog(hash(true), images), publicCatalog(menu, [promotion]));
+  assert.deepEqual(decodeCatalog(hash(false), images).services.map(item => item.photo), [illustration, undefined]);
+  const legacy = Buffer.from(JSON.stringify(publicCatalog(menu, [promotion]))).toString('base64');
+  assert.deepEqual(decodeCatalog(legacy, images).services.map(item => item.photo), [illustration, custom]);
 });

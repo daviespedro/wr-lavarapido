@@ -28,7 +28,10 @@ export async function copyText(text: string) {
   try { if (!document.execCommand('copy')) throw new Error('Selecione e copie o texto manualmente.'); }
   finally { field.remove(); }
 }
-export async function downloadPromotionArt(promotion: Promotion, catalog: ServiceType[]) {
+export const servicesPerArtPage = 4;
+export async function downloadPromotionArt(promotion: Promotion, participants: ServiceType[], page: number) {
+  const pageCount = Math.ceil(participants.length / servicesPerArtPage);
+  if (!Number.isInteger(page) || page < 1 || page > pageCount) throw new Error('Selecione uma página da arte.');
   const canvas = document.createElement('canvas');
   canvas.width = 1080; canvas.height = 1350;
   const ctx = canvas.getContext('2d')!;
@@ -39,6 +42,13 @@ export async function downloadPromotionArt(promotion: Promotion, catalog: Servic
   await logo.decode();
   // Same crop as the existing sidebar, kept on-device.
   ctx.drawImage(logo, 77 * logo.width / 1952, 173 * logo.height / 1270, 228 * logo.width / 1952, 94 * logo.height / 1270, 60, 60, 342, 141);
+  if (pageCount > 1) {
+    ctx.fillStyle = '#ccccd0';
+    ctx.font = 'bold 30px Arial';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Página ${page} de ${pageCount}`, 1020, 140);
+    ctx.textAlign = 'left';
+  }
   const wrap = (text: string, y: number, size: number, color: string, maxLines: number) => {
     ctx.font = `bold ${size}px Arial`; ctx.fillStyle = color;
     let line = '', lines = 0;
@@ -55,8 +65,12 @@ export async function downloadPromotionArt(promotion: Promotion, catalog: Servic
   };
   let y = wrap(promotion.title, 295, 62, '#ffffff', 2);
   y = wrap(promotion.description, y + 30, 30, '#ccccd0', 2);
-  for (const service of catalog.filter(item => promotion.serviceIds.includes(item.id)).slice(0, 4)) {
-    y = wrap(service.name, y + 50, 36, '#ffffff', 1);
+  const start = (page - 1) * servicesPerArtPage;
+  for (const service of participants.slice(start, start + servicesPerArtPage)) {
+    ctx.font = 'bold 36px Arial';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(service.name, 60, y + 50, 950);
+    y += 97;
     const price = promotion.mode === 'price' ? promotion.value : Math.round((service.suggestedAmount ?? 0) * (1 - promotion.value / 100));
     y = wrap(`De ${currency(service.suggestedAmount ?? 0)} por ${currency(price)}`, y + 5, 36, '#ff3a50', 1);
   }
@@ -68,6 +82,8 @@ export async function downloadPromotionArt(promotion: Promotion, catalog: Servic
   if (!blob) throw new Error('Não foi possível gerar a arte.');
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = url; link.download = 'promocao-wr-lava-rapido.png'; link.click();
+  link.href = url;
+  link.download = pageCount > 1 ? `promocao-wr-lava-rapido-${page}-de-${pageCount}.png` : 'promocao-wr-lava-rapido.png';
+  link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -1,13 +1,13 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { currency } from '../../lib/format';
-import { catalogLink, type Campaign } from '../../lib/marketing';
-import { copyText, downloadPromotionArt } from '../../lib/marketing-media';
+import type { Campaign } from '../../lib/marketing';
+import { copyText, downloadPromotionArt, servicesPerArtPage } from '../../lib/marketing-media';
 import { updateMarketing, useDatabase } from '../../lib/store';
 import { whatsappUrl } from '../../lib/whatsapp';
 
-export function Mailing({ selected, messageSeed, onCreated, onMessageChange, onCreatePromotion, onSelectAudience, onEditCatalog }: {
+export function Mailing({ link, selected, messageSeed, onCreated, onMessageChange, onCreatePromotion, onSelectAudience, onEditCatalog }: {
   onMessageChange: Dispatch<SetStateAction<string>>;
-  selected: string[]; messageSeed: string; onCreated: (id: string) => void;
+  link: string; selected: string[]; messageSeed: string; onCreated: (id: string) => void;
   onCreatePromotion: () => void; onSelectAudience: () => void; onEditCatalog: () => void;
 }) {
   const { db, catalog, marketing } = useDatabase();
@@ -16,17 +16,20 @@ export function Mailing({ selected, messageSeed, onCreated, onMessageChange, onC
   const setMessage = onMessageChange;
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [artPage, setArtPage] = useState(1);
   const promotion = marketing.promotions.find(item => item.id === promotionId);
+  const participants = catalog.filter(service => promotion?.serviceIds.includes(service.id));
+  const pages = Math.ceil(participants.length / servicesPerArtPage);
+  const selectedPage = Math.min(artPage, pages);
   const audience = db.clients.filter(client => selected.includes(client.phone) && marketing.consent[client.phone]?.allowed);
   function generate() {
     if (!promotion) { setNotice('Selecione uma promoção.'); return; }
-    const services = catalog.filter(service => promotion.serviceIds.includes(service.id));
     const weekdays = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-    const offer = services.map(service => {
+    const offer = participants.map(service => {
       const price = promotion.mode === 'price' ? promotion.value : Math.round((service.suggestedAmount ?? 0) * (1 - promotion.value / 100));
       return `${service.name}: de ${currency(service.suggestedAmount ?? 0)} por ${currency(price)}`;
     }).join('\n');
-    setMessage(`Olá! ${promotion.title}\n${promotion.description}\n\n${offer}\nVálida às ${promotion.weekdays.map(day => weekdays[day]).join(', ')}.${promotion.start ? '\nA partir de ' + promotion.start.split('-').reverse().join('/') : ''}${promotion.end ? '\nAté ' + promotion.end.split('-').reverse().join('/') : ''}\n\nConfira o catálogo do WR Lava Rápido:\n${catalogLink(catalog, marketing.promotions)}\n\nSe preferir não receber ofertas, avise por aqui.`);
+    setMessage(`Olá! ${promotion.title}\n${promotion.description}\n\n${offer}\nVálida às ${promotion.weekdays.map(day => weekdays[day]).join(', ')}.${promotion.start ? '\nA partir de ' + promotion.start.split('-').reverse().join('/') : ''}${promotion.end ? '\nAté ' + promotion.end.split('-').reverse().join('/') : ''}\n\nConfira o catálogo do WR Lava Rápido:\n${link}\n\nSe preferir não receber ofertas, avise por aqui.`);
     setNotice('Mensagem gerada. Revise antes de compartilhar.');
   }
   if (!marketing.promotions.length) return <section className="panel marketing-panel field-stack" aria-label="Preparar divulgação">
@@ -49,23 +52,28 @@ export function Mailing({ selected, messageSeed, onCreated, onMessageChange, onC
       <div className="choice-grid">
         {marketing.promotions.map(item => <label key={item.id} className={`promotion-option ${promotionId === item.id ? 'selected' : ''}`}>
           <input type="radio" name="mailing-promotion" value={item.id} checked={promotionId === item.id}
-            onChange={() => setPromotionId(item.id)}/>
+            onChange={() => { setPromotionId(item.id); setArtPage(1); }}/>
           <span>{item.title}{!item.active && <small className="muted"> · Desativada</small>}</span>
         </label>)}
       </div>
     </fieldset>
+    {pages > 1 && <label>Página da arte<select value={selectedPage} onChange={event => setArtPage(Number(event.target.value))}>
+      {Array.from({ length: pages }, (_, index) => <option key={index} value={index + 1}>
+        {index + 1} de {pages} · {participants[index * servicesPerArtPage].name}
+      </option>)}
+    </select></label>}
     <div className="flex flex-wrap gap-3">
       <button className="secondary" onClick={generate} disabled={!promotion}>Gerar mensagem</button>
-      <button className="secondary" disabled={busy || !promotion} onClick={async () => {
+      <button className="secondary" disabled={busy || !pages} onClick={async () => {
         setBusy(true);
-        try { await downloadPromotionArt(promotion!, catalog); setNotice('Download da arte PNG iniciado.'); }
+        try { await downloadPromotionArt(promotion!, participants, selectedPage); setNotice('Download da arte PNG iniciado.'); }
         catch (error) { setNotice((error as Error).message); }
         finally { setBusy(false); }
-      }}>{busy ? 'Gerando arte…' : 'Baixar arte PNG'}</button>
+      }}>{busy ? 'Gerando arte…' : pages > 1 ? `Baixar página ${selectedPage} de ${pages} em PNG` : 'Baixar arte PNG'}</button>
     </div>
     <label>Mensagem personalizável<textarea rows={10} value={message} onChange={event => setMessage(event.target.value)}/></label>
-    <button className="secondary" disabled={!message.trim()} onClick={() => {
-      setMessage(current => current + '\n' + catalogLink(catalog, marketing.promotions)); setNotice('Link adicionado.');
+    <button className="secondary" disabled={!message.trim() || message.includes(link)} onClick={() => {
+      setMessage(current => current + '\n' + link); setNotice('Link adicionado.');
     }}>Incluir link do catálogo</button>
     <details><summary>Prévia da mensagem</summary><p className="message-preview">{message || 'Gere ou escreva uma mensagem.'}</p></details>
     <div className="flex flex-wrap gap-3">

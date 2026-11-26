@@ -109,6 +109,13 @@ export function serviceHistory(db: Database) {
     }),
   ].sort((a, b) => b.date.localeCompare(a.date));
 }
+export function visitKey(vehicle: Vehicle) {
+  return vehicle.visitId ? JSON.stringify([vehicle.client.phone, localDate(new Date(vehicle.arrivedAt)), vehicle.visitId]) : vehicle.id;
+}
+export function countHistoryVisits(db: Database, history: { id: string }[]) {
+  const visits = new Map([...db.vehicles, ...(db.completed ?? [])].map(vehicle => [vehicle.id, visitKey(vehicle)]));
+  return new Set(history.map(service => visits.get(service.id) ?? service.id)).size;
+}
 export function hasVehicleIncome(db: Database, vehicleId: string) {
   return db.transactions.some(transaction => transaction.vehicleId === vehicleId);
 }
@@ -123,6 +130,7 @@ export function clientsByPlate(db: Database) {
   const candidates = [...(db.completed ?? []).map(v => v.client), ...db.vehicles.map(v => v.client),
     ...(db.clientVehicles ?? []), ...db.clients];
   for (const client of candidates) {
+    if (!client.model && !client.plate) continue;
     if (!removed.has(registryKey(client))) clients.set(clientVehicleKey(client), { ...client, plate: normalizePlate(client.plate) });
   }
   return clients;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHeading, Notice } from '../components/Layout';
 import { CatalogEditor } from '../components/marketing/CatalogEditor';
 import { Promotions } from '../components/marketing/Promotions';
@@ -18,6 +18,7 @@ export function Marketing() {
   const [filter, setFilter] = useState(emptyAudienceFilter);
   const [campaignId, setCampaignId] = useState('');
   const [messageSeed, setMessageSeed] = useState('');
+  const [includeCustomPhotos, setIncludeCustomPhotos] = useState(true);
   const [date, setDate] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setDate(new Date()), 30000); return () => clearInterval(timer); }, []);
   useEffect(() => {
@@ -43,7 +44,9 @@ export function Marketing() {
   const allRanks = customerRanking(db, '', '', today, catalog);
   const audience = periodError ? [] : filterAudience(ranks, filter, marketing.settings, marketing.consent);
   const selectedAllowed = selected.filter(phone => marketing.consent[phone]?.allowed && db.clients.some(client => client.phone === phone));
-  const link = catalogLink(catalog, marketing.promotions);
+  const link = useMemo(() => catalogLink(catalog, marketing.promotions, defaultServicePhotos, includeCustomPhotos),
+    [catalog, marketing.promotions, includeCustomPhotos]);
+  const hasCustomPhotos = catalog.some(service => service.publicVisible !== false && service.photo && service.photo !== defaultServicePhotos[service.id]);
   const counts = [
     ['Total de clientes', db.clients.length],
     ['Clientes frequentes', allRanks.filter(row => row.visits >= marketing.settings.frequentVisits).length],
@@ -65,7 +68,8 @@ export function Marketing() {
         <h2>Compartilhar catálogo público</h2>
         <p className="muted">O link contém uma cópia do catálogo, sem dados de clientes. Gere e compartilhe um novo link após alterar preços, fotos ou promoções.</p>
         <label>Link público<textarea readOnly rows={2} value={link}/></label>
-        {link.length > 8000 && <p className="notice">Este catálogo tem fotos e gera um link longo. Alguns aplicativos limitam links extensos. Reduza as fotos se o aplicativo não aceitar o link.</p>}
+        {hasCustomPhotos && <label className="choice"><input type="checkbox" checked={includeCustomPhotos} onChange={event => setIncludeCustomPhotos(event.target.checked)}/>Incluir fotos personalizadas no link</label>}
+        {link.length > 8000 && <p className="notice">{hasCustomPhotos && includeCustomPhotos ? 'Desmarque as fotos personalizadas para encurtar o link.' : 'Este catálogo gera um link longo. Confira a abertura no aplicativo em que será compartilhado.'}</p>}
         <div className="flex flex-wrap gap-3">
           <button className="secondary" onClick={async () => { try { await copyText(link); setNotice('Link copiado.'); } catch (cause) { setNotice((cause as Error).message); } }}>Copiar link</button>
           <a className="secondary" href={link} target="_blank" rel="noopener noreferrer">Abrir catálogo público</a>
@@ -74,7 +78,7 @@ export function Marketing() {
       </section>}
       {section === 'Catálogo de serviços' && <CatalogEditor date={date}/>}
       {section === 'Promoções' && <Promotions/>}
-      {section === 'Mala direta' && <Mailing onMessageChange={setMessageSeed} onCreatePromotion={() => setSection('Promoções')}
+      {section === 'Mala direta' && <Mailing link={link} onMessageChange={setMessageSeed} onCreatePromotion={() => setSection('Promoções')}
         onEditCatalog={() => setSection('Catálogo de serviços')}
         onSelectAudience={() => setSection('Ranking de clientes')} selected={selectedAllowed} messageSeed={messageSeed} onCreated={id => { setCampaignId(id); setSection('Histórico de campanhas'); }}/>}
       {(section === 'Ranking de clientes' || section === 'Segmentação de clientes') && <>

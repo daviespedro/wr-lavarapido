@@ -4,7 +4,7 @@ import { DeleteServiceButton } from './DeleteServiceButton';
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Trash2, X } from 'lucide-react';
 import { NewClientDialog } from './NewClientDialog';
-import { clientVehicleKey, clientsByPlate, deleteClient, removeClientVehicle, serviceHistory, updateClientDetails, updateClientVehicle } from '../lib/business';
+import { clientVehicleKey, clientsByPlate, countHistoryVisits, deleteClient, removeClientVehicle, serviceHistory, updateClientDetails, updateClientVehicle } from '../lib/business';
 import { currency, digits, phoneLabel } from '../lib/format';
 import type { Client, Database } from '../lib/types';
 import { commitDatabase } from '../lib/store';
@@ -32,7 +32,7 @@ export function ClientProfile({ client, db, onClose, onClientChanged }: { client
   const history = serviceHistory(db).filter(service => service.phone
     ? service.phone === client.phone
     : plates.has(service.plate));
-  const visits = Math.max(history.length, db.clients.find(c => c.phone === client.phone)?.visits ?? client.visits);
+  const visits = Math.max(client.visits, countHistoryVisits(db, history));
   return <dialog ref={ref} className="vehicle-dialog panel" onCancel={event => { if (event.target === event.currentTarget) onClose(); }} onClick={e => { if (e.target === e.currentTarget) onClose(); }} aria-labelledby="profile-title"><div>
     <div className="flex items-center justify-between"><h2 id="profile-title">Perfil do Cliente</h2><button aria-label="Fechar perfil" onClick={onClose}><X size={21}/></button></div>
     {error && <p className="notice error" role="alert">{error}</p>}

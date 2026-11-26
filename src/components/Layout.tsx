@@ -4,7 +4,7 @@ import { pages, type Page } from '../lib/navigation';
 
 const icons = { reception: Car, clients: Users, cash: Wallet, marketing: Megaphone };
 
-export function Layout({ page, onNavigate, children }: { page: Page; onNavigate: (page: Page) => void; children: ReactNode }) {
+export function Layout({ page, yardCount, onNavigate, children }: { page: Page; yardCount: number | null; onNavigate: (page: Page) => void; children: ReactNode }) {
   return <div className="app-shell">
     <a href="#main" className="skip-link">Pular para o conteúdo</a>
     <aside className="sidebar flex flex-col">
@@ -20,7 +20,7 @@ export function Layout({ page, onNavigate, children }: { page: Page; onNavigate:
           }} className={`nav-link flex items-center gap-2.5 ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined}><Icon size={17}/>{label}</a>;
         })}
       </nav>
-      <div className="shift mt-auto"><strong>Turno aberto</strong><p>Desde 07:30 · Operador Paulo</p></div>
+      {yardCount !== null && <div className="shift mt-auto"><strong>Pátio</strong><p>{yardCount === 1 ? '1 veículo em atendimento' : yardCount + ' veículos em atendimento'}</p></div>}
     </aside>
     <main id="main" className={`main ${page === 'cash' ? 'cash-page' : ''}`}><div className="content">{children}</div></main>
   </div>;

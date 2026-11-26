@@ -36,7 +36,7 @@ Esta lista é um planejamento de evolução. As funções abaixo ainda precisam 
 | Média | A equipe precisa acompanhar o trabalho | Responsável por atendimento, horário de início/fim, observações e checklist de entrega. |
 | Média | Um cliente corporativo leva vários veículos | Empresa/frota, responsável, condições comerciais e faturamento consolidado. |
 | Média | O cliente quer lembrar de voltar ou parar de receber ofertas | Preferências de frequência, registro do pedido de descadastro e lista de retornos sugeridos para contato manual autorizado. |
-| Média | O operador troca de computador ou o navegador fica sem espaço | Restauração assistida com prévia do backup, aviso de capacidade e rotina de cópias fora do navegador. Já existem backup e importação completos. |
+| Parcialmente implementado | O operador troca de computador ou o navegador fica sem espaço | A restauração compara os totais de clientes, veículos no pátio e lançamentos antes da confirmação. Aviso de capacidade e cópias externas agendadas ficam como evolução. |
 | Futura | O proprietário precisa usar vários aparelhos ao mesmo tempo | Sincronização autenticada com servidor. Depende de uma decisão explícita de evoluir a arquitetura atualmente offline. |
 
 ## Verificação desta revisão

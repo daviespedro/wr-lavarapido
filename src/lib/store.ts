@@ -36,6 +36,7 @@ function readClientVehicles(value: unknown): Client[] {
     }
     const client = entry as StoredClient;
     if (typeof client.id !== 'string' || !Array.isArray(client.veiculos)) throw new Error('Cadastro de clientes inválido.');
+    if (!client.veiculos.length) return [{ name: client.nome, phone: client.telefone, model: '', plate: '', visits: 0 }];
     return client.veiculos.map(vehicle => ({
       name: client.nome, phone: client.telefone, plate: typeof vehicle?.placa === 'string' ? normalizePlate(vehicle.placa) : vehicle?.placa, model: vehicle?.modelo, visits: 0,
     }));
@@ -54,16 +55,17 @@ function serializeClientRegistry(db: Database) {
   return JSON.stringify([...registry.values()]);
 }
 
-const readDatabase = () => {
-  const db = validateDatabase(read(STORAGE_KEY, createEmptyDatabase()));
-  const transactions = JSON.parse(localStorage.getItem(TRANSACTIONS_KEY) ?? 'null');
-  const stored = readClientVehicles(read(CLIENTS_KEY, []));
+function readDatabase(getItem: (key: string) => string | null = key => localStorage.getItem(key)) {
+  const rawDatabase = getItem(STORAGE_KEY);
+  const db = validateDatabase(rawDatabase === null ? createEmptyDatabase() : JSON.parse(rawDatabase));
+  const transactions = JSON.parse(getItem(TRANSACTIONS_KEY) ?? 'null');
+  const stored = readClientVehicles(JSON.parse(getItem(CLIENTS_KEY) ?? '[]'));
   const combined = validateDatabase({ ...db, transactions: transactions ?? db.transactions, clientVehicles: [...stored, ...(db.clientVehicles ?? [])] });
   const vehicles = [...clientsByPlate(combined).values()];
-  const byPhone = new Map(vehicles.map(client => [client.phone, client]));
+  const byPhone = new Map([...stored, ...vehicles].map(client => [client.phone, client]));
   for (const client of combined.clients) byPhone.set(client.phone, client);
   return { ...combined, clients: [...byPhone.values()], clientVehicles: vehicles };
-};
+}
 const readExpenses = () => validateExpenses(read(EXPENSES_KEY, null) ?? read(LEGACY_EXPENSES_KEY, []));
 const readLogs = () => validateLogs(read(LOGS_KEY, null) ?? []);
 const save = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
@@ -151,12 +153,26 @@ function writeStorageBatch(entries: Record<string, string>) {
 }
 export function commitDatabase(update: (current: Database) => Database) {
   if (snapshot.error) throw new Error(snapshot.error);
-  const next = validateDatabase(update(readDatabase()));
-  writeStorageBatch({
+  const current = readDatabase();
+  const next = validateDatabase(update(current));
+  const entries: Record<string, string> = {
     [TRANSACTIONS_KEY]: JSON.stringify(next.transactions),
     [STORAGE_KEY]: JSON.stringify(next),
     [CLIENTS_KEY]: serializeClientRegistry(next),
-  });
+  };
+  // A removed or reassigned phone number must receive fresh consent.
+  const oldPhones = new Set(current.clients.map(client => client.phone));
+  const newPhones = new Set(next.clients.map(client => client.phone));
+  const changedPhones = [...new Set([...oldPhones, ...newPhones])].filter(phone => oldPhones.has(phone) !== newPhones.has(phone));
+  if (changedPhones.length) {
+    const marketing = validateMarketing(read(MARKETING_KEY, emptyMarketing()));
+    if (changedPhones.some(phone => Object.hasOwn(marketing.consent, phone))) {
+      const consent = { ...marketing.consent };
+      for (const phone of changedPhones) delete consent[phone];
+      entries[MARKETING_KEY] = JSON.stringify({ ...marketing, consent });
+    }
+  }
+  writeStorageBatch(entries);
   refresh();
 }
 export function processRecurring(period: string, today = new Date()) {
@@ -189,7 +205,7 @@ type StorageEntries = Record<string, string>;
 export function exportBackup() {
   const storage = Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!)
     .map(key => [key, localStorage.getItem(key)!]));
-  return { format: 'wr-local-storage', storage } as const;
+  return { format: 'wr-local-storage', exportedAt: new Date().toISOString(), storage } as const;
 }
 export function parseBackup(value: unknown): StorageEntries {
   const backup = value as { format?: unknown; storage?: unknown } | null;
@@ -197,6 +213,8 @@ export function parseBackup(value: unknown): StorageEntries {
   const storage = backup.storage;
   if (!storage || typeof storage !== 'object' || Array.isArray(storage) || !Object.values(storage).every(v => typeof v === 'string')) throw new Error('Backup inválido.');
   const entries = storage as StorageEntries;
+  if (![STORAGE_KEY, TRANSACTIONS_KEY, CLIENTS_KEY, EXPENSES_KEY, LEGACY_EXPENSES_KEY, LOGS_KEY, INITIAL_BALANCE_KEY, SERVICE_TYPES_KEY, MARKETING_KEY]
+    .some(key => Object.hasOwn(entries, key))) throw new Error('Nenhum dado do WR Lava Rápido encontrado no arquivo.');
   if (Object.hasOwn(entries, MARKETING_KEY)) validateMarketing(JSON.parse(entries[MARKETING_KEY]));
   if (Object.hasOwn(entries, SERVICE_TYPES_KEY)) validateCatalog(JSON.parse(entries[SERVICE_TYPES_KEY]));
   if (Object.hasOwn(entries, INITIAL_BALANCE_KEY)) validateInitialBalance(JSON.parse(entries[INITIAL_BALANCE_KEY]));
@@ -208,15 +226,25 @@ export function parseBackup(value: unknown): StorageEntries {
   if (Object.hasOwn(entries, LOGS_KEY)) validateLogs(JSON.parse(entries[LOGS_KEY]));
   return entries;
 }
+export function backupCounts(entries: StorageEntries) {
+  const db = readDatabase(key => entries[key] ?? null);
+  return { clients: db.clients.length, yard: db.vehicles.length, transactions: db.transactions.length };
+}
 export function restoreBackup(entries: StorageEntries) {
   const previous = exportBackup().storage;
   const replace = (values: StorageEntries) => {
     localStorage.clear();
     for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
   };
-  try { replace(entries); }
-  catch (error) { replace(previous); throw error; }
-  refresh();
+  try {
+    replace(entries);
+    refresh();
+    if (snapshot.error) throw new Error(snapshot.error);
+  } catch (error) {
+    replace(previous);
+    refresh();
+    throw error;
+  }
 }
 export function exportDatabase() {
   if (snapshot.error) throw new Error(snapshot.error);

@@ -8,14 +8,14 @@ O módulo acrescenta a rota `/marketing` ao React/Vite existente. Reutiliza clie
 2. Em **Promoções**, escolha serviços, preço promocional ou desconto percentual, dias da semana e datas opcionais. Sem data final, a oferta se repete semanalmente. Sobreposições ativas do mesmo serviço são bloqueadas. Desative ofertas antes de remover ou alterar serviços de forma incompatível.
 3. Registre a autorização para mensagens promocionais no perfil do cliente ou no cadastro manual. A opção começa desmarcada. A revogação impede novos compartilhamentos individuais para esse contato.
 4. No **Ranking** ou na **Segmentação**, escolha o período, os filtros e os clientes autorizados. Os mínimos de frequência, visitas e gasto VIP, maior gasto e inatividade são configuráveis.
-5. Clique em **Preparar divulgação**. Selecione a promoção, gere e personalize a mensagem, copie para listas de transmissão do WhatsApp Business ou use o link oficial de compartilhamento. **Baixar arte PNG** gera uma peça de 1080 × 1350 com a marca do estabelecimento.
+5. Clique em **Preparar divulgação**. Selecione a promoção, gere e personalize a mensagem, copie para listas de transmissão do WhatsApp Business ou use o link oficial de compartilhamento. **Baixar arte PNG** gera uma peça de 1080 × 1350 com a marca do estabelecimento. Em ofertas com mais de quatro serviços, escolha a página para baixar cada PNG numerado.
 6. Nomeie e crie a campanha. No histórico, abra uma conversa por vez, confirme pessoalmente o envio no WhatsApp e depois marque como enviado. É possível desfazer a marcação e reutilizar mensagens anteriores. Abrir uma conversa não altera o controle de envio.
 
 ## Catálogo público por cópia
 
 O endereço `/catalogo#...` contém exclusivamente serviços e promoções. A página pública não acessa o Local Storage administrativo. Os preços são calculados usando `America/Sao_Paulo`, com atualização a cada 30 segundos e conforme o relógio do dispositivo.
 
-O link é uma cópia. Alterações posteriores de preço, foto, datas ou ativação exigem compartilhar um novo link. Fotos aumentam a URL e alguns aplicativos limitam links extensos. O módulo alerta acima de 8.000 caracteres. Reduza as fotos nesses casos.
+O link é uma cópia. Alterações posteriores de preço, foto, datas ou ativação exigem compartilhar um novo link. As fotos padrão usam referências curtas. Fotos personalizadas são incluídas por padrão. Para encurtar uma cópia, desmarque **Incluir fotos personalizadas no link**. A mesma opção vale para o link usado ao gerar uma mensagem na mala direta.
 
 Os descontos são apresentados na divulgação e no catálogo. O valor cobrado na Recepção continua sendo informado pelo operador.
 
@@ -38,7 +38,6 @@ O ticket médio divide gasto por visitas do período filtrado. Primeiro e últim
 - O sistema existente não possui autenticação. O uso administrativo permanece local no navegador, sem proteção por login ou validação em servidor. Isso corresponde à decisão de manter a arquitetura offline.
 - O armazenamento continua limitado à capacidade do Local Storage do navegador, sem sincronização entre dispositivos.
 - Ao alterar o telefone do cliente, registre novamente a autorização para o novo número. Campanhas antigas preservam o telefone utilizado na época.
-- As artes comportam até quatro serviços por promoção. Para mais serviços, compartilhe também a mensagem e o catálogo.
 
 ## Arquivos e verificação
 

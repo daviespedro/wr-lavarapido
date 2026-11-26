@@ -6,9 +6,7 @@ import { WhatsAppLink } from '../components/WhatsAppLink';
 import { clientsByPlate, serviceHistory } from '../lib/business';
 import { useDatabase } from '../lib/store';
 import type { Client } from '../lib/types';
-
-const searchText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const searchPlate = (value: string) => value.replace(/[\s-]/g, '').toLowerCase();
+import { matchesCustomer } from '../lib/customer-search';
 
 export function Clients() {
   const { db, error } = useDatabase();
@@ -22,14 +20,10 @@ export function Clients() {
     vehiclesByPhone.set(vehicle.phone, vehicles);
   }
 
-  const term = searchText(query.trim());
-  const plateTerm = searchPlate(term);
   const rows = db.clients.map(client => ({
     client,
     vehicles: vehiclesByPhone.get(client.phone) ?? [],
-  })).filter(({ client, vehicles }) => !term || searchText(client.name).includes(term)
-    || vehicles.some(vehicle => searchText(vehicle.model).includes(term)
-      || (plateTerm && searchPlate(vehicle.plate).includes(plateTerm))));
+  })).filter(({ client, vehicles }) => matchesCustomer(query, client, vehicles));
 
   return <>
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4">
@@ -41,7 +35,7 @@ export function Clients() {
       <div className="summary-card panel"><h2>Total de Serviços Realizados</h2><p className="summary-value">{serviceHistory(db).length}</p></div>
     </section>
     <div className="field mb-4">
-      <label htmlFor="client-search">Buscar por placa, nome ou modelo do veículo</label>
+      <label htmlFor="client-search">Buscar por nome, telefone, placa ou modelo</label>
       <input id="client-search" className="w-full" type="search" placeholder="Ex.: ABC1D23, Ana ou Fiat Uno"
         value={query} onChange={event => setQuery(event.target.value)}/>
     </div>

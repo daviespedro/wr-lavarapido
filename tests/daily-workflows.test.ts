@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmptyDatabase } from '../src/lib/data';
-import { dailyLedger, deleteService, editTransaction, editYardService, finishVehicle, registerVehicle, transactionFee } from '../src/lib/business';
+import { countHistoryVisits, dailyLedger, deleteService, editTransaction, editYardService, finishVehicle, registerVehicle, serviceHistory, transactionFee, updateClientDetails } from '../src/lib/business';
 import { applyRecurring } from '../src/lib/recurring';
 import { validateDatabase } from '../src/lib/database';
 
@@ -42,6 +42,8 @@ test('grouped attendance counts one visit and removing one of its services does 
   db.vehicles[0].status = 'Finalizado';
   db = finishVehicle(db, 'v1', 't1', now, '2026-11-26', 'PIX');
   db = registerVehicle(db, { ...input, visitId: 'same' }, 'v2', now);
+  db.vehicles[0].status = 'Finalizado';
+  assert.equal(countHistoryVisits(db, serviceHistory(db)), 1);
   assert.equal(db.clients[0].visits, 1);
   db = deleteService(db, 'v1');
   assert.equal(db.clients[0].visits, 1);
@@ -87,6 +89,19 @@ test('failure on a later Local Storage key rolls back earlier writes, including 
   failedKey = '';
   store.processRecurring('2026-11', new Date(now));
   assert.equal(store.exportDatabase().transactions.length, 1);
+  store.commitDatabase(current => registerVehicle(current, input, 'v', now));
+  store.updateMarketing(data => ({ ...data, consent: { [input.phone]: { allowed: true, updatedAt: now } } }));
+  const changePhone = () => store.commitDatabase(current => updateClientDetails(current, input.phone, input.name, '21988887777'));
+  failedKey = 'wr_marketing:v1';
+  const beforeChange = new Map(entries);
+  assert.throws(changePhone, /preservados/);
+  assert.deepEqual(entries, beforeChange);
+  failedKey = '';
+  changePhone();
+  assert.deepEqual(JSON.parse(entries.get('wr_marketing:v1')!).consent, {});
+  const backup = { wr_clientes: JSON.stringify([{ id: 'crm', telefone: input.phone, nome: input.name, veiculos: [] }]) };
+  assert.deepEqual(store.backupCounts(backup), { clients: 1, yard: 0, transactions: 0 });
+  assert.throws(() => store.parseBackup({ format: 'wr-local-storage', storage: { unrelated: 'something' } }), /Nenhum dado/);
 });
 
 test('correcting an older payment description preserves its service and customer link', () => {
