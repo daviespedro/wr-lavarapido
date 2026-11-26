@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
-import { cardFee } from '../lib/business';
+import { TransactionEditor } from './TransactionEditor';
+import { useEffect, useRef, useState } from 'react';
+import { Pencil, X } from 'lucide-react';
+import { transactionFee } from '../lib/business';
 import { currency } from '../lib/format';
 import type { Transaction } from '../lib/types';
 import { DeleteTransactionButton } from './DeleteTransactionButton';
@@ -17,6 +18,7 @@ export function TransactionManagerDialog({ kind, period, transactions, onClose }
     dialog.showModal();
     return () => dialog.close();
   }, []);
+  const [editing, setEditing] = useState<string | null>(null);
   const monthly = kind === 'month';
   const periodLabel = monthly ? period.split('-').reverse().join('/') : formatDate(period);
   const rows = transactions.filter(row => monthly ? row.date.slice(0, 7) === period : row.date === period)
@@ -32,12 +34,16 @@ export function TransactionManagerDialog({ kind, period, transactions, onClose }
       {rows.length ? <ul className="record-list">
         {rows.map(row => {
           const income = row.type === 'entrada';
-          return <li className="managed-transaction" key={row.id}>
+          return <li className={editing === row.id ? 'managed-edit-row' : 'managed-transaction'} key={row.id}>
+            {editing === row.id ? <TransactionEditor transaction={row} onClose={() => setEditing(null)}/> : <>
             <time className="muted" dateTime={row.date}>{formatDate(row.date)}</time>
             <span className="managed-description">{row.description}</span>
             <span className={`movement-tag ${income ? 'income' : 'expenses'}`}>{income ? 'Entrada' : 'Saída'}</span>
-            <strong className="numeric">{currency(row.amount - (income ? cardFee(row.amount, row.payment) : 0))}</strong>
-            <DeleteTransactionButton id={row.id} description={row.description}/>
+            <strong className="numeric">{currency(row.amount - (income ? transactionFee(row) : 0))}</strong>
+            <div className="flex gap-2">
+              <button className="secondary" type="button" aria-label={`Editar lançamento: ${row.description}`} onClick={() => setEditing(row.id)}><Pencil size={16}/></button>
+              <DeleteTransactionButton id={row.id} description={row.description}/>
+            </div></> }
           </li>;
         })}
       </ul> : <p className="muted mt-4">Nenhum lançamento neste período.</p>}

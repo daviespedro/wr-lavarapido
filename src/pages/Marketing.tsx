@@ -74,7 +74,7 @@ export function Marketing() {
       </section>}
       {section === 'Catálogo de serviços' && <CatalogEditor date={date}/>}
       {section === 'Promoções' && <Promotions/>}
-      {section === 'Mala direta' && <Mailing onCreatePromotion={() => setSection('Promoções')}
+      {section === 'Mala direta' && <Mailing onMessageChange={setMessageSeed} onCreatePromotion={() => setSection('Promoções')}
         onEditCatalog={() => setSection('Catálogo de serviços')}
         onSelectAudience={() => setSection('Ranking de clientes')} selected={selectedAllowed} messageSeed={messageSeed} onCreated={id => { setCampaignId(id); setSection('Histórico de campanhas'); }}/>}
       {(section === 'Ranking de clientes' || section === 'Segmentação de clientes') && <>

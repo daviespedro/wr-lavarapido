@@ -6,6 +6,17 @@ Em Marketing → Catálogo de serviços, o proprietário pode cadastrar um servi
 
 O catálogo é o mesmo da Recepção. Ao selecionar um serviço com preço sugerido, esse valor preenche a entrada e pode ser ajustado pelo operador. Ocultar a divulgação não remove a opção da Recepção. Remover o tipo preserva os registros de atendimento, seus preços e nomes históricos. Serviços participantes de promoções ativas exigem editar ou desativar a promoção antes da remoção. Links públicos antigos continuam como cópias, exigindo compartilhar um novo link após as mudanças.
 
+## Melhorias implementadas na revisão operacional
+
+- O atendimento no Pátio permite corrigir o serviço e o valor antes do pagamento. Atendimentos já pagos são corrigidos pelo Caixa.
+- O fechamento aceita pagamento dividido em várias formas. A soma precisa corresponder ao total. Somente as parcelas em Crédito e Débito sofrem taxa de 3%. Extratos, saldo anterior, relatórios e recibos utilizam a mesma composição.
+- Gerenciar Lançamentos permite corrigir data, descrição, valor e pagamento de entradas e saídas. Corrigir o valor de um serviço também atualiza histórico, ranking e recibo. A data alterada é a financeira, mantendo a data em que o serviço foi realizado.
+- Despesas recorrentes podem ser editadas, pausadas, retomadas e removidas mediante confirmação. Lançamentos já processados são preservados e podem ser corrigidos no Caixa.
+- Gravações de atendimentos e processamento recorrente que envolvem várias chaves recuperam os valores anteriores quando uma gravação falha.
+- Excluir um dos serviços de uma visita agrupada mantém a visita enquanto houver outro serviço da mesma visita.
+- A mensagem da Mala direta é preservada ao alternar as seções de Marketing. Recarregar a aplicação ainda descarta esse rascunho não salvo em campanha.
+- A correção de descrição em pagamentos antigos preserva a associação ao cliente quando ela pode ser identificada por placa ou pelos dados salvos.
+
 ## Próximos fluxos identificados
 
 Esta lista é um planejamento de evolução. As funções abaixo ainda precisam ser implementadas ou ampliadas.
@@ -13,9 +24,9 @@ Esta lista é um planejamento de evolução. As funções abaixo ainda precisam 
 | Prioridade | Situação real | Evolução necessária |
 | --- | --- | --- |
 | Alta | O cliente pede lavagem, cera e higienização juntos | Vários itens de serviço dentro de um atendimento, com uma única visita, total e recibo. Atualmente o agrupamento usa referência manual em registros separados. |
-| Alta | O cliente paga parte em dinheiro e parte em PIX/cartão | Pagamento dividido, com taxa calculada somente sobre a parcela do cartão. |
+| Implementado | O cliente paga parte em dinheiro e parte em PIX/cartão | Pagamento dividido no fechamento e na correção de lançamentos, com taxa somente sobre a parcela do cartão. |
 | Alta | O cliente deixa sinal ou retira o carro para pagar depois | Valor recebido, saldo a receber, vencimento e baixa posterior, sem declarar quitação antecipadamente no recibo. |
-| Alta | O operador erra preço, data ou meio de pagamento | Edição de lançamento com confirmação e trilha da correção. Hoje existe exclusão e recadastro. |
+| Parcialmente implementado | O operador erra preço, data ou meio de pagamento | Correção disponível no Pátio e no Caixa, com data da última edição. Uma trilha completa de versões e motivos fica como evolução. |
 | Alta | O serviço é cancelado depois de o cliente pagar | Cancelamento com motivo, estorno vinculado e distinção entre apagar um erro e devolver dinheiro. |
 | Alta | O proprietário quer conferir o banco | Conciliação por conta e meio de pagamento, incluindo prazo de recebimento de cartão e transferências. Hoje o saldo reúne todas as formas. |
 | Alta | Cliente agenda um horário ou chega sem agendamento | Agenda, encaixes, previsão de entrega e capacidade por equipe, conectadas ao Pátio. |

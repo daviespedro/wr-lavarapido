@@ -17,7 +17,8 @@ export function validateExpenses(value: unknown): RecurringExpense[] {
     const valor = expense?.valor ?? expense?.amount;
     if (!validId(id) || typeof descricao !== 'string' || !descricao.trim() || !positiveInteger(valor)
       || !positiveInteger(diaVencimento) || diaVencimento > 31) throw new Error(message);
-    return { id, descricao, valor, diaVencimento };
+    if (expense.active !== undefined && typeof expense.active !== 'boolean') throw new Error(message);
+    return { id, descricao, valor, diaVencimento, ...(expense.active !== undefined ? { active: expense.active } : {}) };
   });
   if (new Set(expenses.map(expense => String(expense.id))).size !== expenses.length) throw new Error(message);
   return expenses;
@@ -51,7 +52,7 @@ export function applyRecurring(db: Database, expenses: RecurringExpense[], logs:
     const logKey = `${despesa.id}-${mes}-${ano}`;
     const date = `${period}-${String(despesa.diaVencimento).padStart(2, '0')}`;
     const due = new Date(`${date}T12:00:00`);
-    if (due.getDate() !== despesa.diaVencimento || processed.includes(logKey)) continue;
+    if (despesa.active === false || due.getDate() !== despesa.diaVencimento || processed.includes(logKey)) continue;
 
     // Keep the same ID as older versions to recover a missing flag without a second charge.
     const id = `recurring:${ano}-${mes}:${despesa.id}`;

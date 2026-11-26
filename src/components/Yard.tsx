@@ -6,7 +6,7 @@ import { completionUrl } from '../lib/whatsapp';
 import { localDate } from '../lib/format';
 import { commitDatabase, useDatabase } from '../lib/store';
 import { finishVehicle, hasVehicleIncome } from '../lib/business';
-import type { PaymentMethod, VehicleStatus } from '../lib/types';
+import type { PaymentPart, VehicleStatus } from '../lib/types';
 
 const groups: { status: VehicleStatus; label: string }[] = [
   { status: 'Aguardando', label: 'Em espera' },
@@ -31,7 +31,7 @@ export function Yard() {
       if (changed && status === 'Finalizado') window.open(completionUrl(selectedVehicle.client), '_blank', 'noopener,noreferrer');
     } catch (error) { setSelected(null); setNotice({ message: (error as Error).message, error: true }); }
   }
-  function finish(payment: PaymentMethod) {
+  function finish(payment: PaymentPart[]) {
     try {
       commitDatabase(current => finishVehicle(current, selected!, crypto.randomUUID(), new Date().toISOString(), localDate(), payment));
       setSelected(null); setNotice({ message: 'Atendimento concluído. O veículo saiu do pátio.' });

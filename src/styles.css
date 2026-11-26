@@ -359,3 +359,8 @@ select option { color: #eeeef1; background: #151519; }
 .promotion-option input { width: 18px; height: 18px; accent-color: #ff243e; flex-shrink: 0; }
 .promotion-option.selected { border-color: #ff243e; background: #28151b; }
 .promotion-option:focus-within { outline: 2px solid #ff6275; outline-offset: 3px; }
+
+.payment-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.payment-row label { display: flex; flex-direction: column; gap: 6px; flex: 1 1 140px; min-width: 0; }
+.payment-row input, .payment-row select { width: 100%; }
+.managed-edit-row { display: block !important; }

@@ -1,20 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { currency } from '../../lib/format';
 import { catalogLink, type Campaign } from '../../lib/marketing';
 import { copyText, downloadPromotionArt } from '../../lib/marketing-media';
 import { updateMarketing, useDatabase } from '../../lib/store';
 import { whatsappUrl } from '../../lib/whatsapp';
 
-export function Mailing({ selected, messageSeed, onCreated, onCreatePromotion, onSelectAudience, onEditCatalog }: {
+export function Mailing({ selected, messageSeed, onCreated, onMessageChange, onCreatePromotion, onSelectAudience, onEditCatalog }: {
+  onMessageChange: Dispatch<SetStateAction<string>>;
   selected: string[]; messageSeed: string; onCreated: (id: string) => void;
   onCreatePromotion: () => void; onSelectAudience: () => void; onEditCatalog: () => void;
 }) {
   const { db, catalog, marketing } = useDatabase();
   const [promotionId, setPromotionId] = useState('');
-  const [message, setMessage] = useState(messageSeed);
+  const message = messageSeed;
+  const setMessage = onMessageChange;
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setMessage(messageSeed); }, [messageSeed]);
   const promotion = marketing.promotions.find(item => item.id === promotionId);
   const audience = db.clients.filter(client => selected.includes(client.phone) && marketing.consent[client.phone]?.allowed);
   function generate() {

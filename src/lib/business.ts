@@ -1,4 +1,4 @@
-import type { Client, Database, PaymentMethod, ReceptionInput, Transaction, Vehicle } from './types';
+import type { Client, Database, PaymentMethod, PaymentPart, ReceptionInput, Transaction, Vehicle } from './types';
 import { digits, localDate, normalizePlate } from './format';
 import { paymentMethods } from './types';
 import { services, serviceName } from './data';
@@ -16,7 +16,9 @@ export function registerVehicle(db: Database, input: ReceptionInput, id: string,
     ?? [...db.vehicles, ...(db.completed ?? [])].find(vehicle => normalizePlate(vehicle.client.plate) === plate)?.client : undefined;
   if (owner && owner.phone !== phone) throw new Error('Esta placa está vinculada a outro cliente.');
   const previous = db.clients.find(c => c.phone === phone);
-  const client = { phone, name: input.name.trim(), model: input.model.trim(), plate, visits: (previous?.visits ?? 0) + 1 };
+  const repeatVisit = input.visitId?.trim() && [...db.vehicles, ...(db.completed ?? [])].some(vehicle =>
+    vehicle.client.phone === phone && vehicle.visitId === input.visitId?.trim() && localDate(new Date(vehicle.arrivedAt)) === localDate(new Date(now)));
+  const client = { phone, name: input.name.trim(), model: input.model.trim(), plate, visits: (previous?.visits ?? 0) + (repeatVisit ? 0 : 1) };
   const vehicle: Vehicle = { id, client, serviceId: input.serviceId, serviceName: service.name, amount: input.amount, visitId: input.visitId?.trim() || id, status: 'Aguardando', arrivedAt: now };
   return { ...db, ...(db.removedClientVehicles && { removedClientVehicles: db.removedClientVehicles.filter(key => key !== registryKey(client)) }), clients: [...db.clients.filter(c => c.phone !== phone), client], vehicles: [...db.vehicles, vehicle] };
 }
@@ -25,6 +27,8 @@ export function addTransaction(db: Database, transaction: Transaction): Database
   if (!Number.isSafeInteger(transaction.amount) || transaction.amount <= 0) throw new Error('Informe um valor válido maior que zero.');
   const date = new Date(`${transaction.date}T12:00:00`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(transaction.date) || Number.isNaN(date.getTime()) || date.getFullYear() !== Number(transaction.date.slice(0, 4)) || date.getMonth() + 1 !== Number(transaction.date.slice(5, 7)) || date.getDate() !== Number(transaction.date.slice(8, 10))) throw new Error('Informe uma data válida.');
+  if (transaction.paymentParts !== undefined && (transaction.type !== 'entrada' || !validPaymentParts(transaction.amount, transaction.paymentParts))) throw new Error('Confira a soma das parcelas do pagamento.');
+  if (transaction.payment !== undefined && (transaction.type !== 'entrada' || !paymentMethods.includes(transaction.payment))) throw new Error('Forma de pagamento inválida.');
   if (transaction.type !== 'entrada' && transaction.type !== 'saida') throw new Error('Tipo de transação inválido.');
   return { ...db, transactions: [...db.transactions, { ...transaction, description: transaction.description.trim() }] };
 }
@@ -39,7 +43,7 @@ function accountLedger(transactions: Transaction[], start: string, inPeriod: (tr
   const previousBalance = transactions.reduce((balance, transaction) => {
     if (transaction.date >= start) return balance;
     return balance + (transaction.type === 'entrada'
-      ? transaction.amount - cardFee(transaction.amount, transaction.payment)
+      ? transaction.amount - transactionFee(transaction)
       : -transaction.amount);
   }, initial);
   return { ...periodLedger(transactions.filter(inPeriod), previousBalance), previousBalance };
@@ -49,7 +53,7 @@ function periodLedger(transactions: Transaction[], previousBalance: number) {
   const rows = [...transactions]
     .sort((a, b) => a.date.localeCompare(b.date) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id))
     .map(t => {
-      if (t.type === 'entrada') { const fee = cardFee(t.amount, t.payment); fees += fee; income += t.amount; balance += t.amount - fee; }
+      if (t.type === 'entrada') { const fee = transactionFee(t); fees += fee; income += t.amount; balance += t.amount - fee; }
       else { expenses += t.amount; balance -= t.amount; }
       return { ...t, balance };
     });
@@ -58,17 +62,36 @@ function periodLedger(transactions: Transaction[], previousBalance: number) {
 export function cardFee(amount: number, payment?: PaymentMethod) {
   return payment === 'Crédito' || payment === 'Débito' ? Math.round(amount * 0.03) : 0;
 }
-export function finishVehicle(db: Database, id: string, transactionId: string, now: string, day: string, payment: PaymentMethod): Database {
+export function validPaymentParts(amount: number, parts: unknown): parts is PaymentPart[] {
+  return Array.isArray(parts) && parts.length > 0 && parts.every(part => part
+    && paymentMethods.includes(part.method) && Number.isSafeInteger(part.amount) && part.amount > 0)
+    && parts.reduce((sum, part) => sum + part.amount, 0) === amount;
+}
+export function transactionFee(transaction: Pick<Transaction, 'amount' | 'payment' | 'paymentParts'>) {
+  return transaction.paymentParts
+    ? transaction.paymentParts.reduce((fee, part) => fee + cardFee(part.amount, part.method), 0)
+    : cardFee(transaction.amount, transaction.payment);
+}
+export function paymentFields(amount: number, payment: PaymentMethod | PaymentPart[]) {
+  if (Array.isArray(payment)) {
+    if (!validPaymentParts(amount, payment)) throw new Error('As parcelas devem ser positivas e somar exatamente o valor do serviço.');
+    return payment.length === 1 ? { payment: payment[0].method, paymentParts: undefined }
+      : { payment: undefined, paymentParts: payment };
+  }
+  if (!paymentMethods.includes(payment)) throw new Error('Selecione a forma de pagamento.');
+  return { payment, paymentParts: undefined };
+}
+export function finishVehicle(db: Database, id: string, transactionId: string, now: string, day: string, payment: PaymentMethod | PaymentPart[]): Database {
   const vehicle = db.vehicles.find(v => v.id === id);
   if (!vehicle) throw new Error('Este atendimento já foi concluído.');
   if (vehicle.status !== 'Finalizado') throw new Error('Marque o serviço como finalizado antes de fechar o atendimento.');
-  if (!paymentMethods.includes(payment)) throw new Error('Selecione a forma de pagamento.');
+  const fields = paymentFields(vehicle.amount, payment);
   const existing = db.transactions.find(t => t.vehicleId === id);
   const next = existing
-    ? { ...db, transactions: db.transactions.map(t => t === existing ? { ...t, payment } : t) }
+    ? { ...db, transactions: db.transactions.map(t => t === existing ? { ...t, ...fields } : t) }
     : addTransaction(db, {
       id: transactionId, date: day, description: `${serviceName(vehicle)} — ${vehicle.client.model}${vehicle.client.plate ? ` (${vehicle.client.plate})` : ''}`,
-      type: 'entrada', amount: vehicle.amount, createdAt: now, vehicleId: id, payment,
+      type: 'entrada', amount: vehicle.amount, createdAt: now, vehicleId: id, ...fields,
     });
   return { ...next, vehicles: db.vehicles.filter(v => v.id !== id), completed: [...(db.completed ?? []), { ...vehicle, completedAt: now }] };
 }
@@ -80,7 +103,7 @@ export function serviceHistory(db: Database) {
     ...db.vehicles.filter(v => v.status === 'Finalizado').map(v => ({ id: v.id, plate: v.client.plate, phone: v.client.phone, model: v.client.model, description: serviceName(v), amount: v.amount, date: localDate(new Date(v.finalizedAt ?? v.arrivedAt)) })),
     ...db.transactions.flatMap(t => {
       const match = / \(([A-Z]{3}\d[A-Z\d]\d{2})\)$/.exec(t.description);
-      return t.type === 'entrada' && t.vehicleId && !known.has(t.vehicleId) && (match || t.serviceClient)
+      return t.type === 'entrada' && t.vehicleId && !known.has(t.vehicleId)
         ? [{ id: t.vehicleId, plate: t.serviceClient?.plate ?? match?.[1] ?? '', phone: t.serviceClient?.phone, model: undefined, description: t.description, amount: t.amount, date: t.date }]
         : [];
     }),
@@ -133,7 +156,10 @@ export function deleteService(db: Database, id: string): Database {
   if (!vehicle && !legacy) throw new Error('Este serviço já foi removido.');
   const registry = clientsByPlate(db);
   const phone = vehicle?.client.phone ?? (legacy?.phone ?? (legacy?.plate ? registry.get(legacy.plate)?.phone : undefined));
-  const decrement = (client: Client) => client.phone === phone
+  const sameVisitRemaining = vehicle?.visitId && [...db.vehicles, ...(db.completed ?? [])].some(other =>
+    other.id !== id && other.client.phone === phone && other.visitId === vehicle.visitId
+    && localDate(new Date(other.arrivedAt)) === localDate(new Date(vehicle.arrivedAt)));
+  const decrement = (client: Client) => client.phone === phone && !sameVisitRemaining
     ? { ...client, visits: Math.max(0, client.visits - 1) }
     : client;
   return {
@@ -233,4 +259,36 @@ export function deleteClient(db: Database, phone: string): Database {
   const registered = [...clientsByPlate(db).values()].filter(client => client.phone === phone);
   const detached = registered.reduce((current, vehicle) => removeClientVehicle(current, vehicle), db);
   return { ...detached, clients: detached.clients.filter(client => client.phone !== phone) };
+}
+
+
+export function editYardService(db: Database, id: string, serviceId: string, amount: number, catalog = services): Database {
+  const vehicle = db.vehicles.find(entry => entry.id === id);
+  if (!vehicle) throw new Error('Atendimento não encontrado.');
+  if (hasVehicleIncome(db, id)) throw new Error('Este atendimento já tem pagamento. Corrija o valor em Gerenciar Lançamentos no Caixa.');
+  const service = catalog.find(entry => entry.id === serviceId);
+  if (!service && serviceId !== vehicle.serviceId) throw new Error('Selecione um serviço disponível.');
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Informe um valor positivo.');
+  return { ...db, vehicles: db.vehicles.map(entry => entry.id === id ? {
+    ...entry, serviceId, serviceName: service?.name ?? serviceName(vehicle), amount,
+  } : entry) };
+}
+
+export function editTransaction(db: Database, id: string, input: Pick<Transaction, 'date' | 'description' | 'amount' | 'type'>, payment?: PaymentMethod | PaymentPart[]): Database {
+  const previous = db.transactions.find(entry => entry.id === id);
+  if (!previous) throw new Error('Este lançamento foi removido. Feche e confira o extrato.');
+  if (previous.vehicleId && input.type !== previous.type) throw new Error('O pagamento de um serviço deve continuar como entrada.');
+  const fields = input.type === 'entrada' && payment ? paymentFields(input.amount, payment) : { payment: undefined, paymentParts: undefined };
+  const plate = / \(([A-Z]{3}\d[A-Z\d]\d{2})\)$/.exec(previous.description)?.[1];
+  const linked = [...db.vehicles, ...(db.completed ?? [])].find(vehicle => vehicle.id === previous.vehicleId);
+  const serviceClient = previous.vehicleId
+    ? previous.serviceClient ?? linked?.client ?? (plate ? clientsByPlate(db).get(plate) : undefined)
+    : previous.serviceClient;
+  const next = { ...previous, ...input, ...fields, serviceClient, editedAt: new Date().toISOString() };
+  addTransaction({ ...db, transactions: [] }, next);
+  return { ...db,
+    transactions: db.transactions.map(entry => entry.id === id ? next : entry),
+    vehicles: db.vehicles.map(vehicle => vehicle.id === previous.vehicleId ? { ...vehicle, amount: input.amount } : vehicle),
+    completed: db.completed?.map(vehicle => vehicle.id === previous.vehicleId ? { ...vehicle, amount: input.amount } : vehicle),
+  };
 }

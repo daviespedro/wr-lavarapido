@@ -18,7 +18,7 @@ export function ReceiptButton({ serviceId, client }: { serviceId: string; client
     {open && <ReceiptPreview client={vehicle?.client ?? transaction?.serviceClient ?? client}
       description={vehicle ? serviceName(vehicle) : transaction!.description}
       amount={transaction?.amount ?? vehicle!.amount} date={transaction?.date ?? localDate(new Date(vehicle!.arrivedAt))}
-      payment={transaction?.payment} paid={!!transaction} onClose={() => setOpen(false)}/>}
+      payment={transaction?.paymentParts?.map(part => `${part.method}: ${currency(part.amount)}`).join(' + ') ?? transaction?.payment} paid={!!transaction} onClose={() => setOpen(false)}/>}
   </>;
 }
 

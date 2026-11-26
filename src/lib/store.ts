@@ -43,7 +43,7 @@ function readClientVehicles(value: unknown): Client[] {
   return validateDatabase({ ...createEmptyDatabase(), clientVehicles: vehicles }).clientVehicles ?? [];
 }
 
-function saveClientRegistry(db: Database) {
+function serializeClientRegistry(db: Database) {
   const registry = new Map<string, StoredClient>();
   for (const client of db.clients) {
     registry.set(client.phone, { id: client.phone, nome: client.name, telefone: client.phone, veiculos: [] });
@@ -51,8 +51,7 @@ function saveClientRegistry(db: Database) {
   for (const vehicle of clientsByPlate(db).values()) {
     registry.get(vehicle.phone)?.veiculos.push({ placa: vehicle.plate || 'Sem placa', modelo: vehicle.model });
   }
-  const serialized = JSON.stringify([...registry.values()]);
-  if (localStorage.getItem(CLIENTS_KEY) !== serialized) localStorage.setItem(CLIENTS_KEY, serialized);
+  return JSON.stringify([...registry.values()]);
 }
 
 const readDatabase = () => {
@@ -114,7 +113,8 @@ function refresh() {
     const catalog = readCatalog();
     const marketing = validateMarketing(read(MARKETING_KEY, emptyMarketing()));
     if (localStorage.getItem(SERVICE_TYPES_KEY) === null) save(SERVICE_TYPES_KEY, catalog);
-    saveClientRegistry(db);
+    const registry = serializeClientRegistry(db);
+    if (localStorage.getItem(CLIENTS_KEY) !== registry) localStorage.setItem(CLIENTS_KEY, registry);
     snapshot = { db, expenses, catalog, marketing, initialBalance: readInitialBalance(), error: null };
   } catch (error) {
     snapshot = { db: snapshot?.db ?? createEmptyDatabase(), expenses: snapshot?.expenses ?? [], catalog: snapshot?.catalog ?? services, marketing: snapshot?.marketing ?? emptyMarketing(), initialBalance: snapshot?.initialBalance ?? 0, error: error instanceof Error ? error.message : 'Não foi possível acessar os dados do navegador.' };
@@ -127,12 +127,36 @@ window.addEventListener('storage', event => {
 });
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export const useDatabase = () => useSyncExternalStore(subscribe, () => snapshot);
+// Synchronous multi-key saves restore the original values if a write fails.
+function writeStorageBatch(entries: Record<string, string>) {
+  const previous = Object.keys(entries).map(key => ({ key, value: localStorage.getItem(key) }));
+  const written: typeof previous = [];
+  try {
+    for (const entry of previous) {
+      if (entry.value === entries[entry.key]) continue;
+      localStorage.setItem(entry.key, entries[entry.key]);
+      written.push(entry);
+    }
+  } catch {
+    try {
+      for (const entry of written.reverse()) {
+        if (entry.value === null) localStorage.removeItem(entry.key);
+        else localStorage.setItem(entry.key, entry.value);
+      }
+    } catch {
+      throw new Error('Falha de armazenamento e de recuperação. Exporte uma cópia dos dados antes de continuar.');
+    }
+    throw new Error('Não foi possível salvar. O armazenamento está cheio ou indisponível. Os dados anteriores foram preservados.');
+  }
+}
 export function commitDatabase(update: (current: Database) => Database) {
   if (snapshot.error) throw new Error(snapshot.error);
-  const next = update(readDatabase());
-  save(TRANSACTIONS_KEY, next.transactions);
-  save(STORAGE_KEY, next);
-  saveClientRegistry(next);
+  const next = validateDatabase(update(readDatabase()));
+  writeStorageBatch({
+    [TRANSACTIONS_KEY]: JSON.stringify(next.transactions),
+    [STORAGE_KEY]: JSON.stringify(next),
+    [CLIENTS_KEY]: serializeClientRegistry(next),
+  });
   refresh();
 }
 export function processRecurring(period: string, today = new Date()) {
@@ -147,8 +171,10 @@ export function processRecurring(period: string, today = new Date()) {
   }
   const hasChanges = next.hasChanges || JSON.stringify(storedLogs) !== JSON.stringify(next.logs);
   if (hasChanges) {
-    save(TRANSACTIONS_KEY, next.db.transactions);
-    save(LOGS_KEY, next.logs);
+    writeStorageBatch({
+      [TRANSACTIONS_KEY]: JSON.stringify(next.db.transactions),
+      [LOGS_KEY]: JSON.stringify(next.logs),
+    });
     refresh();
   }
 }
