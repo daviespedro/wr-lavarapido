@@ -80,3 +80,12 @@ test('marketing persistence and full backups preserve existing financial and cus
   assert.equal(store.exportDatabase().transactions.length, 0);
   assert.throws(() => store.parseBackup({ ...backup, storage: { ...backup.storage, 'wr_marketing:v1': '{}' } }));
 });
+
+test('public catalog excludes hidden services and removes their promotion references', () => {
+  const hidden = { ...service, publicVisible: false };
+  const other = { id: 'simple', name: 'Lavagem Simples', suggestedAmount: 4000 };
+  const shared = publicCatalog([hidden, other], [{ ...promotion, serviceIds: ['lavagem', 'simple'], mode: 'percent', value: 10 }]);
+  assert.deepEqual(shared.services.map(item => item.id), ['simple']);
+  assert.deepEqual(shared.promotions[0].serviceIds, ['simple']);
+  assert.deepEqual(publicCatalog([hidden], [promotion]).promotions, []);
+});

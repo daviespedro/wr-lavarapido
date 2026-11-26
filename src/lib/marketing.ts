@@ -167,9 +167,13 @@ export function customerRanking(db: Database, start = '', end = '', today = saoP
 }
 export interface PublicCatalog { version: 1; services: ServiceType[]; promotions: Promotion[] }
 export function publicCatalog(catalog: ServiceType[], promotions: Promotion[]): PublicCatalog {
-  return { version: 1, services: catalog.map(({ id, name, description, photo, suggestedAmount }) => ({ id, name, description, photo, suggestedAmount })),
+  const visible = catalog.filter(service => service.publicVisible !== false);
+  const ids = new Set(visible.map(service => service.id));
+  return { version: 1, services: visible.map(({ id, name, description, photo, suggestedAmount }) => ({ id, name, description, photo, suggestedAmount })),
     promotions: promotions.filter(item => item.active).map(({ id, title, description, serviceIds, mode, value, weekdays, start, end, active }) =>
-      ({ id, title, description, serviceIds: [...serviceIds], mode, value, weekdays: [...weekdays], start, end, active })) };
+      ({ id, title, description, serviceIds: serviceIds.filter(serviceId => ids.has(serviceId)), mode, value, weekdays: [...weekdays], start, end, active }))
+      .filter(promotion => promotion.serviceIds.length > 0) };
+
 }
 export function catalogLink(catalog: ServiceType[], promotions: Promotion[]) {
   const json = JSON.stringify(publicCatalog(catalog, promotions));

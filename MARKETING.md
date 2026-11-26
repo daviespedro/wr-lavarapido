@@ -4,7 +4,7 @@ O módulo acrescenta a rota `/marketing` ao React/Vite existente. Reutiliza clie
 
 ## Utilização
 
-1. Em **Marketing → Catálogo de serviços**, preencha os preços originais, descrições e fotos. JPG, PNG e WebP de até 8 MB são reduzidos no navegador e guardados no catálogo existente.
+1. Em **Marketing → Catálogo de serviços**, use **Novo serviço** para cadastrar nome, descrição, preço e foto. Use **Editar**, **Ocultar do catálogo** ou **Remover** para gerenciar os serviços. JPG, PNG e WebP de até 8 MB são reduzidos no navegador e guardados no catálogo existente. A ocultação vale para a divulgação pública, mantendo o serviço disponível na Recepção. Links novos incluem apenas os serviços visíveis. A remoção exige desativar promoções ativas vinculadas e preserva os atendimentos antigos.
 2. Em **Promoções**, escolha serviços, preço promocional ou desconto percentual, dias da semana e datas opcionais. Sem data final, a oferta se repete semanalmente. Sobreposições ativas do mesmo serviço são bloqueadas. Desative ofertas antes de remover ou alterar serviços de forma incompatível.
 3. Registre a autorização para mensagens promocionais no perfil do cliente ou no cadastro manual. A opção começa desmarcada. A revogação impede novos compartilhamentos individuais para esse contato.
 4. No **Ranking** ou na **Segmentação**, escolha o período, os filtros e os clientes autorizados. Os mínimos de frequência, visitas e gasto VIP, maior gasto e inatividade são configuráveis.

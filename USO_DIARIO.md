@@ -1,0 +1,33 @@
+# Fluxos de uso diário do WR Lava Rápido
+
+## Gestão do catálogo implementada nesta revisão
+
+Em Marketing → Catálogo de serviços, o proprietário pode cadastrar um serviço com nome, descrição, foto, preço sugerido e visibilidade pública, editar esses dados, buscar por nome, ocultar a divulgação e remover um tipo de serviço mediante confirmação.
+
+O catálogo é o mesmo da Recepção. Ao selecionar um serviço com preço sugerido, esse valor preenche a entrada e pode ser ajustado pelo operador. Ocultar a divulgação não remove a opção da Recepção. Remover o tipo preserva os registros de atendimento, seus preços e nomes históricos. Serviços participantes de promoções ativas exigem editar ou desativar a promoção antes da remoção. Links públicos antigos continuam como cópias, exigindo compartilhar um novo link após as mudanças.
+
+## Próximos fluxos identificados
+
+Esta lista é um planejamento de evolução. As funções abaixo ainda precisam ser implementadas ou ampliadas.
+
+| Prioridade | Situação real | Evolução necessária |
+| --- | --- | --- |
+| Alta | O cliente pede lavagem, cera e higienização juntos | Vários itens de serviço dentro de um atendimento, com uma única visita, total e recibo. Atualmente o agrupamento usa referência manual em registros separados. |
+| Alta | O cliente paga parte em dinheiro e parte em PIX/cartão | Pagamento dividido, com taxa calculada somente sobre a parcela do cartão. |
+| Alta | O cliente deixa sinal ou retira o carro para pagar depois | Valor recebido, saldo a receber, vencimento e baixa posterior, sem declarar quitação antecipadamente no recibo. |
+| Alta | O operador erra preço, data ou meio de pagamento | Edição de lançamento com confirmação e trilha da correção. Hoje existe exclusão e recadastro. |
+| Alta | O serviço é cancelado depois de o cliente pagar | Cancelamento com motivo, estorno vinculado e distinção entre apagar um erro e devolver dinheiro. |
+| Alta | O proprietário quer conferir o banco | Conciliação por conta e meio de pagamento, incluindo prazo de recebimento de cartão e transferências. Hoje o saldo reúne todas as formas. |
+| Alta | Cliente agenda um horário ou chega sem agendamento | Agenda, encaixes, previsão de entrega e capacidade por equipe, conectadas ao Pátio. |
+| Média | O mesmo carro aparece sem placa e depois com placa | Identidade estável para cliente e veículo, independente do telefone, modelo e placa, com ferramenta de mesclar duplicados e preservar o histórico. |
+| Média | O serviço muda de preço ou existe desconto negociado | Tabela de preços por porte do veículo, adicionais e desconto autorizado por atendimento, preservando o preço efetivamente cobrado. |
+| Média | Faltam produtos para oferecer determinado serviço | Disponibilidade operacional separada da visibilidade pública e controle de insumos/estoque mínimo. |
+| Média | A equipe precisa acompanhar o trabalho | Responsável por atendimento, horário de início/fim, observações e checklist de entrega. |
+| Média | Um cliente corporativo leva vários veículos | Empresa/frota, responsável, condições comerciais e faturamento consolidado. |
+| Média | O cliente quer lembrar de voltar ou parar de receber ofertas | Preferências de frequência, registro do pedido de descadastro e lista de retornos sugeridos para contato manual autorizado. |
+| Média | O operador troca de computador ou o navegador fica sem espaço | Restauração assistida com prévia do backup, aviso de capacidade e rotina de cópias fora do navegador. Já existem backup e importação completos. |
+| Futura | O proprietário precisa usar vários aparelhos ao mesmo tempo | Sincronização autenticada com servidor. Depende de uma decisão explícita de evoluir a arquitetura atualmente offline. |
+
+## Verificação desta revisão
+
+Compilação, testes existentes e teste de navegação em 390 px. O fluxo do navegador cobriu cadastro de serviço, edição de preço, ocultação no link público, disponibilidade e preenchimento de preço na Recepção e remoção persistente após recarga.

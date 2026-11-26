@@ -79,7 +79,8 @@ export function saveInitialBalance(value: number) {
 }
 function validateCatalog(value: unknown): ServiceType[] {
   if (!Array.isArray(value) || !value.every(service => service && typeof service.id === 'string' && service.id
-    && typeof service.name === 'string' && service.name.trim()
+    && typeof service.name === 'string' && service.name.trim() && service.name.trim().length <= 100
+    && (service.publicVisible === undefined || typeof service.publicVisible === 'boolean')
     && (service.description === undefined || (typeof service.description === 'string' && service.description.length <= 1200))
     && (service.photo === undefined || safePhoto(service.photo))
     && (service.suggestedAmount === undefined || (Number.isSafeInteger(service.suggestedAmount) && service.suggestedAmount > 0)))
@@ -89,8 +90,13 @@ function validateCatalog(value: unknown): ServiceType[] {
 export const readCatalog = () => validateCatalog(read(SERVICE_TYPES_KEY, services));
 export function updateCatalog(update: (current: ServiceType[]) => ServiceType[]) {
   const next = validateCatalog(update(readCatalog()));
+  const names = next.map(service => service.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR'));
+  if (new Set(names).size !== names.length) throw new Error('Já existe um serviço com esse nome.');
   const marketing = validateMarketing(read(MARKETING_KEY, emptyMarketing()));
   for (const promotion of marketing.promotions.filter(item => item.active)) {
+    if (promotion.serviceIds.some(id => !next.some(service => service.id === id))) {
+      throw new Error(`Desative ou edite a promoção “${promotion.title}” antes de remover um dos seus serviços.`);
+    }
     validatePromotion(promotion, next);
   }
   save(SERVICE_TYPES_KEY, next);

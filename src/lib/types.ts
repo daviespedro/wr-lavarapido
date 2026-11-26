@@ -10,4 +10,4 @@ export interface CompletedService extends Vehicle { completedAt: string }
 export interface RecurringExpense { id: string | number; descricao: string; valor: number; diaVencimento: number }
 export type RecurringLog = string;
 
-export interface ServiceType { id: string; name: string; suggestedAmount?: number; description?: string; photo?: string }
+export interface ServiceType { id: string; name: string; suggestedAmount?: number; description?: string; photo?: string; publicVisible?: boolean }

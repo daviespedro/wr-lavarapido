@@ -34,6 +34,7 @@ export function ServiceCatalogDialog({ onClose }: { onClose: () => void }) {
     <ul className="record-list">{catalog.map(service => <li key={service.id}>
       <span>{service.name}{service.suggestedAmount && ` · ${currency(service.suggestedAmount)}`}</span>
       <button type="button" className="secondary danger-outline" aria-label={`Remover ${service.name}`} onClick={() => {
+        if (!confirm('Remover este tipo de serviço? Os atendimentos já registrados serão preservados.')) return;
         try { updateCatalog(current => current.filter(entry => entry.id !== service.id)); setError(''); }
         catch (cause) { setError((cause as Error).message); }
       }}><Trash2 size={16}/> Remover</button>
