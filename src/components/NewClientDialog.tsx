@@ -3,13 +3,14 @@ import { Trash2 } from 'lucide-react';
 import type { Client } from '../lib/types';
 import { registerClient } from '../lib/business';
 import { digits, phoneLabel } from '../lib/format';
-import { commitDatabase } from '../lib/store';
+import { commitDatabase, updateMarketing } from '../lib/store';
 
 export function NewClientDialog({ client, onClose, onSaved }: { client?: Client; onClose: () => void; onSaved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [phone, setPhone] = useState(client?.phone ?? '');
   const [vehicles, setVehicles] = useState([0]);
   const nextVehicle = useRef(1);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     const element = dialog.current!;
@@ -27,6 +28,15 @@ export function NewClientDialog({ client, onClose, onSaved }: { client?: Client;
         model: String(data.get(`model-${id}`)),
         plate: String(data.get(`plate-${id}`)),
       }, !!client), db));
+      if (!client && data.get('marketingConsent') === 'on') {
+        try {
+          updateMarketing(current => ({ ...current, consent: { ...current.consent, [phone]: { allowed: true, updatedAt: new Date().toISOString() } } }));
+        } catch (cause) {
+          setSaved(true);
+          setError('Cliente cadastrado. Não foi possível registrar a autorização: ' + (cause as Error).message + ' Atualize a autorização no perfil.');
+          return;
+        }
+      }
       onSaved();
     } catch (cause) {
       setError((cause as Error).message);
@@ -48,9 +58,10 @@ export function NewClientDialog({ client, onClose, onSaved }: { client?: Client;
       </fieldset>)}
       <button className="secondary" type="button" onClick={() => { const id = nextVehicle.current++; setVehicles(current => [...current, id]); }}>+ Adicionar outro veículo</button>
       {client && <p className="muted">Se já houver um veículo deste modelo sem placa, a nova placa será vinculada ao cadastro existente.</p>}
+      {!client && <label className="choice"><input name="marketingConsent" type="checkbox"/>Cliente autorizou receber mensagens promocionais pelo WhatsApp</label>}
       {error && <p className="notice error" role="alert">{error}</p>}
-      <button className="primary w-full" type="submit">{client ? 'Salvar veículo' : 'Salvar Cliente'}</button>
-      <button className="secondary w-full" type="button" onClick={onClose}>Cancelar</button>
+      <button className="primary w-full" type="submit" disabled={saved}>{client ? 'Salvar veículo' : 'Salvar Cliente'}</button>
+      <button className="secondary w-full" type="button" onClick={saved ? onSaved : onClose}>{saved ? 'Concluir cadastro' : 'Cancelar'}</button>
     </form>
   </dialog>;
 }

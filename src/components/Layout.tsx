@@ -1,8 +1,8 @@
-import { Car, Users, Wallet, X } from 'lucide-react';
+import { Car, Megaphone, Users, Wallet, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { pages, type Page } from '../lib/navigation';
 
-const icons = { reception: Car, clients: Users, cash: Wallet };
+const icons = { reception: Car, clients: Users, cash: Wallet, marketing: Megaphone };
 
 export function Layout({ page, onNavigate, children }: { page: Page; onNavigate: (page: Page) => void; children: ReactNode }) {
   return <div className="app-shell">

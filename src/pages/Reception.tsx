@@ -70,6 +70,8 @@ export function Reception() {
         </select>
       </div>
       <div className="field"><label htmlFor="amount"><Wallet size={15}/> VALOR (R$)</label><input id="amount" name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0,00" value={amount} onChange={e => setAmount(e.target.value)} required/></div>
+      <div className="field md:col-span-2"><label htmlFor="visit-id">AGRUPAR NA MESMA VISITA (OPCIONAL)</label><input id="visit-id" placeholder="Ex.: Ana-26nov — use a mesma referência nos serviços desta visita"
+        value={form.visitId ?? ''} onChange={event => update('visitId', event.target.value)}/></div>
       <div className="flex items-end md:col-span-2"><button className="primary w-full" disabled={!!storageError || !serviceId}><Plus size={19}/> REGISTRAR ENTRADA</button></div>
     </form>
     {managing && <ServiceCatalogDialog onClose={() => setManaging(false)}/> }

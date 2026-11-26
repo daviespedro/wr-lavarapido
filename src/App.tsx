@@ -4,12 +4,13 @@ import { Reception } from './pages/Reception';
 import { Cash } from './pages/Cash';
 import { useDatabase } from './lib/store';
 import { BackupControls } from './components/BackupControls';
+import { Marketing } from './pages/Marketing';
 import { Clients } from './pages/Clients';
 import { localDate } from './lib/format';
 import { pageFromPath, pages, type Page } from './lib/navigation';
 
 const currentPage = () => pageFromPath(window.location.pathname);
-const views = { reception: Reception, clients: Clients };
+const views = { reception: Reception, clients: Clients, marketing: Marketing };
 export default function App() {
   const [page, setPage] = useState<Page>(currentPage);
   const { error } = useDatabase();

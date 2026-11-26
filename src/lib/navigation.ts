@@ -2,6 +2,7 @@ export const pages = {
   reception: { label: 'Recepção', path: '/' },
   clients: { label: 'Clientes', path: '/clientes' },
   cash: { label: 'Caixa', path: '/caixa' },
+  marketing: { label: 'Marketing', path: '/marketing' },
 } as const;
 
 export type Page = keyof typeof pages;

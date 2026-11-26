@@ -1,3 +1,4 @@
+import { ConsentControl } from './marketing/ConsentControl';
 import { ReceiptButton } from './ReceiptButton';
 import { DeleteServiceButton } from './DeleteServiceButton';
 import { useEffect, useRef, useState } from 'react';
@@ -49,6 +50,7 @@ export function ClientProfile({ client, db, onClose, onClientChanged }: { client
       <button className="primary">Salvar</button>
       <button className="secondary" type="button" onClick={() => { setEditingDetails(false); setError(''); }}>Cancelar</button>
     </form> : <dl><div><dt>Cliente</dt><dd className="flex flex-wrap items-center gap-2">{client.name}<button className="secondary" type="button" onClick={() => { setPhone(client.phone); setEditingDetails(true); }}><Pencil size={15}/> Editar Dados</button></dd></div><div><dt>WhatsApp</dt><dd><WhatsAppLink phone={client.phone}/></dd></div><div><dt>Visitas do cliente</dt><dd>{visits}</dd></div></dl>}
+    <ConsentControl phone={client.phone}/>
     <h3>Veículos cadastrados</h3>
     <ul className="record-list">{vehicles.map(vehicle => {
       const key = clientVehicleKey(vehicle);

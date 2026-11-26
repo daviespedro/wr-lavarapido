@@ -14,7 +14,7 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (request.mode === 'navigate' && ['', '/caixa', '/clientes', '/patio'].includes(url.pathname.replace(/\/$/, ''))) {
+  if (request.mode === 'navigate' && ['', '/caixa', '/clientes', '/patio', '/marketing', '/catalogo'].includes(url.pathname.replace(/\/$/, ''))) {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);

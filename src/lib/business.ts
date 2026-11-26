@@ -17,7 +17,7 @@ export function registerVehicle(db: Database, input: ReceptionInput, id: string,
   if (owner && owner.phone !== phone) throw new Error('Esta placa está vinculada a outro cliente.');
   const previous = db.clients.find(c => c.phone === phone);
   const client = { phone, name: input.name.trim(), model: input.model.trim(), plate, visits: (previous?.visits ?? 0) + 1 };
-  const vehicle: Vehicle = { id, client, serviceId: input.serviceId, serviceName: service.name, amount: input.amount, status: 'Aguardando', arrivedAt: now };
+  const vehicle: Vehicle = { id, client, serviceId: input.serviceId, serviceName: service.name, amount: input.amount, visitId: input.visitId?.trim() || id, status: 'Aguardando', arrivedAt: now };
   return { ...db, ...(db.removedClientVehicles && { removedClientVehicles: db.removedClientVehicles.filter(key => key !== registryKey(client)) }), clients: [...db.clients.filter(c => c.phone !== phone), client], vehicles: [...db.vehicles, vehicle] };
 }
 export function addTransaction(db: Database, transaction: Transaction): Database {
