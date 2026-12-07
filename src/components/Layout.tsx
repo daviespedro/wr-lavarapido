@@ -1,10 +1,13 @@
-import { Car, Megaphone, Users, Wallet, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Car, Megaphone, Moon, Sun, Users, Wallet, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { applyTheme, readTheme, type Theme } from '../lib/theme';
 import { pages, type Page } from '../lib/navigation';
 
 const icons = { reception: Car, clients: Users, cash: Wallet, marketing: Megaphone };
 
 export function Layout({ page, yardCount, onNavigate, children }: { page: Page; yardCount: number | null; onNavigate: (page: Page) => void; children: ReactNode }) {
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  const toggleTheme = () => { const next: Theme = theme === 'dark' ? 'light' : 'dark'; applyTheme(next); setTheme(next); };
   return <div className="app-shell">
     <a href="#main" className="skip-link">Pular para o conteúdo</a>
     <aside className="sidebar flex flex-col">
@@ -19,6 +22,7 @@ export function Layout({ page, yardCount, onNavigate, children }: { page: Page; 
             onNavigate(key);
           }} className={`nav-link flex items-center gap-2.5 ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined}><Icon size={17}/>{label}</a>;
         })}
+        <button type="button" onClick={toggleTheme} className="nav-link theme-toggle flex items-center gap-2.5" aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}>{theme === 'dark' ? <Sun size={17}/> : <Moon size={17}/>}{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</button>
       </nav>
       {yardCount !== null && <div className="shift mt-auto"><strong>Pátio</strong><p>{yardCount === 1 ? '1 veículo em atendimento' : yardCount + ' veículos em atendimento'}</p></div>}
     </aside>
