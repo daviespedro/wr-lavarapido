@@ -42,3 +42,14 @@ Esta lista é um planejamento de evolução. As funções abaixo ainda precisam 
 ## Verificação desta revisão
 
 Compilação, testes existentes e teste de navegação em 390 px. O fluxo do navegador cobriu cadastro de serviço, edição de preço, ocultação no link público, disponibilidade e preenchimento de preço na Recepção e remoção persistente após recarga.
+
+## Orçamentos, fornecedores, fidelidade e notificações
+
+Os módulos usam o mesmo banco local da aplicação. Os registros anteriores continuam no formato v2. A seção opcional `operations` inicia vazia ao gravar a primeira operação e entra nos backups completos. Não há migration manual ou servidor adicional.
+
+- **Orçamentos** — selecione ou cadastre cliente e veículo, escolha serviços do catálogo ou preencha itens próprios. O orçamento guarda os preços e descrições da proposta. Confirme o status Enviado após enviar. Converter proposta aprovada cria um atendimento no pátio. O Caixa só recebe a entrada no fechamento do atendimento.
+- **Fornecedores** — registre compras e datas de entrega na ficha. A ação Baixar no Caixa lança a despesa na data escolhida. Excluir essa saída reabre a compra para nova baixa. A lista filtrada pode ser exportada em CSV e PDF.
+- **Fidelidade** — configure os serviços elegíveis e inscreva os clientes. Os créditos começam nos fechamentos elegíveis e pagos após a adesão. Aplique o benefício no pátio antes do pagamento. Cancelar o atendimento devolve os créditos do resgate conforme a validade. Ajustes locais registram responsável, data e justificativa.
+- **Notificações** — os prazos são verificados ao abrir o aplicativo, quando os dados mudam e a cada minuto enquanto estiver aberto. Configure categorias, antecedência, dados da empresa e modelos de WhatsApp na central. O compartilhamento de arquivos usa o recurso nativo quando disponível. Em outros dispositivos, baixe e anexe o arquivo no WhatsApp. Para impressão, abra o PDF e use o comando de impressão do visualizador.
+
+A arquitetura atual funciona por navegador, sem perfis autenticados, estoque, agenda ou envio automático de mensagens. A identificação digitada no ajuste de fidelidade serve para auditoria local. Estabelecer permissões reais por perfil exige autenticação e validação em servidor.

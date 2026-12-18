@@ -1,3 +1,4 @@
+import { loyaltyCard, operations } from '../lib/operations';
 import { ConsentControl } from './marketing/ConsentControl';
 import { ReceiptButton } from './ReceiptButton';
 import { DeleteServiceButton } from './DeleteServiceButton';
@@ -51,6 +52,10 @@ export function ClientProfile({ client, db, onClose, onClientChanged }: { client
       <button className="secondary" type="button" onClick={() => { setEditingDetails(false); setError(''); }}>Cancelar</button>
     </form> : <dl><div><dt>Cliente</dt><dd className="flex flex-wrap items-center gap-2">{client.name}<button className="secondary" type="button" onClick={() => { setPhone(client.phone); setEditingDetails(true); }}><Pencil size={15}/> Editar Dados</button></dd></div><div><dt>WhatsApp</dt><dd><WhatsAppLink phone={client.phone}/></dd></div><div><dt>Visitas do cliente</dt><dd>{visits}</dd></div></dl>}
     <ConsentControl phone={client.phone}/>
+    {operations(db).members.filter(member => member.phone === client.phone).map(member => {
+      const card = loyaltyCard(db, member);
+      return <p className="mb-4" key={member.id}><a className="secondary" href={'/fidelidade#' + member.id}>Cartão fidelidade · {card.ready ? 'Recompensa disponível' : card.balance + ' créditos'}</a></p>;
+    })}
     <h3>Veículos cadastrados</h3>
     <ul className="record-list">{vehicles.map(vehicle => {
       const key = clientVehicleKey(vehicle);

@@ -398,3 +398,14 @@ select option { color: var(--text); background: var(--surface-2); }
 .payment-row label { display: flex; flex-direction: column; gap: 6px; flex: 1 1 140px; min-width: 0; }
 .payment-row input, .payment-row select { width: 100%; }
 .managed-edit-row { display: block !important; }
+
+/* Keep the full navigation reachable on shorter laptops. */
+.sidebar { overflow-y: auto; }
+.field-stack input, .field-stack select, .field-stack textarea { min-width: 0; }
+.field-stack progress { accent-color: #e71d36; }
+@media (max-width: 540px) {
+  .sidebar { grid-template-columns: minmax(0, 1fr); }
+  .sidebar .brand { width: 112px; }
+  .sidebar nav { justify-content: flex-start; }
+  .field-stack .filter-grid { grid-template-columns: minmax(0, 1fr); }
+}

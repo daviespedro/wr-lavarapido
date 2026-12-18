@@ -1,3 +1,4 @@
+import { operations } from './operations';
 import type { Client, Database, PaymentMethod, PaymentPart, ReceptionInput, Transaction, Vehicle } from './types';
 import { digits, localDate, normalizePlate } from './format';
 import { paymentMethods } from './types';
@@ -85,6 +86,16 @@ export function finishVehicle(db: Database, id: string, transactionId: string, n
   const vehicle = db.vehicles.find(v => v.id === id);
   if (!vehicle) throw new Error('Este atendimento já foi concluído.');
   if (vehicle.status !== 'Finalizado') throw new Error('Marque o serviço como finalizado antes de fechar o atendimento.');
+  const data = operations(db);
+  const eligible = new Set(data.program.serviceIds);
+  const quote = data.quotes.find(row => row.id === vehicle.quoteId);
+  const loyaltyCredits = !data.program.enabled ? 0 : quote
+    ? quote.items.reduce((sum, item) => sum + (item.serviceId && eligible.has(item.serviceId) && item.quantity * item.price > item.discount ? item.quantity : 0), 0)
+    : Number(eligible.has(vehicle.serviceId));
+  const completed = { ...vehicle, completedAt: now, loyaltyCredits };
+  if (vehicle.complimentary && vehicle.amount === 0) {
+    return { ...db, vehicles: db.vehicles.filter(v => v.id !== id), completed: [...(db.completed ?? []), completed] };
+  }
   const fields = paymentFields(vehicle.amount, payment);
   const existing = db.transactions.find(t => t.vehicleId === id);
   const next = existing
@@ -93,7 +104,7 @@ export function finishVehicle(db: Database, id: string, transactionId: string, n
       id: transactionId, date: day, description: `${serviceName(vehicle)} — ${vehicle.client.model}${vehicle.client.plate ? ` (${vehicle.client.plate})` : ''}`,
       type: 'entrada', amount: vehicle.amount, createdAt: now, vehicleId: id, ...fields,
     });
-  return { ...next, vehicles: db.vehicles.filter(v => v.id !== id), completed: [...(db.completed ?? []), { ...vehicle, completedAt: now }] };
+  return { ...next, vehicles: db.vehicles.filter(v => v.id !== id), completed: [...(db.completed ?? []), completed] };
 }
 export function serviceHistory(db: Database) {
   const known = new Set([...db.vehicles, ...(db.completed ?? [])].map(v => v.id));
@@ -187,7 +198,9 @@ export function deleteTransaction(db: Database, id: string): Database {
   if (serviceId && serviceHistory(db).some(service => service.id === serviceId)) {
     return deleteService(db, serviceId);
   }
-  return { ...db, transactions: db.transactions.filter(entry => entry.id !== id) };
+  const data = db.operations;
+  return { ...db, transactions: db.transactions.filter(entry => entry.id !== id),
+    ...(data && { operations: { ...data, purchases: data.purchases.map(row => 'purchase-' + row.id === id ? { ...row, paidAt: undefined } : row) } }) };
 }
 
 
@@ -198,6 +211,7 @@ export function updateClientDetails(db: Database, originalPhone: string, name: s
   const update = (client: Client) => client.phone === originalPhone ? { ...client, phone, name: name.trim() } : client;
   return {
     ...updateServiceClients(db, update),
+    ...(db.operations && { operations: { ...db.operations, members: db.operations.members.map(member => member.phone === originalPhone ? { ...member, phone } : member) } }),
     removedClientVehicles: db.removedClientVehicles?.map(key => {
       if (!key.startsWith(`${originalPhone}|`)) return key;
       const vehicleKey = key.slice(originalPhone.length + 1);
@@ -264,6 +278,7 @@ export function removeClientVehicle(db: Database, vehicle: Client): Database {
 
 
 export function deleteClient(db: Database, phone: string): Database {
+  if (operations(db).members.some(member => member.phone === phone)) throw new Error('Cliente com histórico de fidelidade vinculado.');
   const registered = [...clientsByPlate(db).values()].filter(client => client.phone === phone);
   const detached = registered.reduce((current, vehicle) => removeClientVehicle(current, vehicle), db);
   return { ...detached, clients: detached.clients.filter(client => client.phone !== phone) };
@@ -273,6 +288,7 @@ export function deleteClient(db: Database, phone: string): Database {
 export function editYardService(db: Database, id: string, serviceId: string, amount: number, catalog = services): Database {
   const vehicle = db.vehicles.find(entry => entry.id === id);
   if (!vehicle) throw new Error('Atendimento não encontrado.');
+  if (vehicle.quoteId || operations(db).redemptions.some(row => row.vehicleId === id)) throw new Error('Valor vinculado a orçamento ou recompensa.');
   if (hasVehicleIncome(db, id)) throw new Error('Este atendimento já tem pagamento. Corrija o valor em Gerenciar Lançamentos no Caixa.');
   const service = catalog.find(entry => entry.id === serviceId);
   if (!service && serviceId !== vehicle.serviceId) throw new Error('Selecione um serviço disponível.');
@@ -286,6 +302,9 @@ export function editTransaction(db: Database, id: string, input: Pick<Transactio
   const previous = db.transactions.find(entry => entry.id === id);
   if (!previous) throw new Error('Este lançamento foi removido. Feche e confira o extrato.');
   if (previous.vehicleId && input.type !== previous.type) throw new Error('O pagamento de um serviço deve continuar como entrada.');
+  if (db.operations?.purchases.some(row => 'purchase-' + row.id === id) && (input.type !== 'saida' || input.amount !== previous.amount || input.date !== previous.date)) {
+    throw new Error('Para corrigir a compra, desfaça a baixa no Caixa e registre novamente em Fornecedores.');
+  }
   const fields = input.type === 'entrada' && payment ? paymentFields(input.amount, payment) : { payment: undefined, paymentParts: undefined };
   const plate = / \(([A-Z]{3}\d[A-Z\d]\d{2})\)$/.exec(previous.description)?.[1];
   const linked = [...db.vehicles, ...(db.completed ?? [])].find(vehicle => vehicle.id === previous.vehicleId);

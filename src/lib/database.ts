@@ -1,3 +1,4 @@
+import { validateOperations } from './operations';
 import { validPaymentParts } from './business';
 import { normalizePlate } from './format';
 import { paymentMethods, type Client, type Database, type Vehicle } from './types';
@@ -8,7 +9,7 @@ const isDate = (value: string) => {
   return !Number.isNaN(date.getTime()) && date.getFullYear() === Number(value.slice(0, 4)) && date.getMonth() + 1 === Number(value.slice(5, 7)) && date.getDate() === Number(value.slice(8, 10));
 };
 const unique = (values: string[]) => new Set(values).size === values.length;
-const isVehicle = (v: Vehicle) => v && typeof v.id === 'string' && v.id.length > 0 && Number.isSafeInteger(v.amount) && v.amount > 0 && isClient(v.client) && (v.visitId === undefined || (typeof v.visitId === 'string' && !!v.visitId.trim())) && typeof v.serviceId === 'string' && !!v.serviceId && (v.serviceName === undefined || (typeof v.serviceName === 'string' && !!v.serviceName.trim())) && ['Aguardando', 'Em lavagem', 'Pronto', 'Finalizado'].includes(v.status) && typeof v.arrivedAt === 'string' && !Number.isNaN(Date.parse(v.arrivedAt)) && (v.finalizedAt === undefined || (typeof v.finalizedAt === 'string' && !Number.isNaN(Date.parse(v.finalizedAt))));
+const isVehicle = (v: Vehicle) => v && typeof v.id === 'string' && v.id.length > 0 && Number.isSafeInteger(v.amount) && (v.amount > 0 || (v.amount === 0 && v.complimentary === true)) && (v.loyaltyCredits === undefined || (Number.isSafeInteger(v.loyaltyCredits) && v.loyaltyCredits >= 0)) && isClient(v.client) && (v.visitId === undefined || (typeof v.visitId === 'string' && !!v.visitId.trim())) && typeof v.serviceId === 'string' && !!v.serviceId && (v.serviceName === undefined || (typeof v.serviceName === 'string' && !!v.serviceName.trim())) && ['Aguardando', 'Em lavagem', 'Pronto', 'Finalizado'].includes(v.status) && typeof v.arrivedAt === 'string' && !Number.isNaN(Date.parse(v.arrivedAt)) && (v.finalizedAt === undefined || (typeof v.finalizedAt === 'string' && !Number.isNaN(Date.parse(v.finalizedAt))));
 export function validateDatabase(value: unknown): Database {
   const db = value as Database;
   if (!db || db.version !== 2 || !Array.isArray(db.clients) || !Array.isArray(db.vehicles) || !Array.isArray(db.transactions)
@@ -23,6 +24,7 @@ export function validateDatabase(value: unknown): Database {
   if (!unique(db.clients.map(c => c.phone)) || !unique([...db.vehicles, ...(db.completed ?? [])].map(v => v.id)) || !unique(db.vehicles.map(v => normalizePlate(v.client.plate)).filter(Boolean)) || !unique(db.transactions.map(t => t.id)) || !unique(db.transactions.filter(t => t.vehicleId !== undefined).map(t => t.vehicleId!))) {
     throw new Error('O arquivo contém registros duplicados e não pode ser restaurado.');
   }
+  if (db.operations !== undefined) validateOperations(db.operations);
   return db.vehicles.some(v => (v.status as string) === 'Pronto')
     ? { ...db, vehicles: db.vehicles.map(v => (v.status as string) === 'Pronto' ? { ...v, status: 'Finalizado' } : v) }
     : db;
