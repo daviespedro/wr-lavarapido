@@ -1,3 +1,4 @@
+import { operations, reconcileLoyalty } from './operations';
 import { useSyncExternalStore } from 'react';
 import { createEmptyDatabase, services } from './data';
 import type { Client, Database, RecurringExpense, ServiceType } from './types';
@@ -82,6 +83,8 @@ function validateCatalog(value: unknown): ServiceType[] {
   if (!Array.isArray(value) || !value.every(service => service && typeof service.id === 'string' && service.id
     && typeof service.name === 'string' && service.name.trim() && service.name.trim().length <= 100
     && (service.publicVisible === undefined || typeof service.publicVisible === 'boolean')
+    && (service.category === undefined || (typeof service.category === 'string' && service.category.length <= 80))
+    && (service.estimatedMinutes === undefined || (Number.isSafeInteger(service.estimatedMinutes) && service.estimatedMinutes > 0 && service.estimatedMinutes <= 1440))
     && (service.description === undefined || (typeof service.description === 'string' && service.description.length <= 1200))
     && (service.photo === undefined || safePhoto(service.photo))
     && (service.suggestedAmount === undefined || (Number.isSafeInteger(service.suggestedAmount) && service.suggestedAmount > 0)))
@@ -100,6 +103,11 @@ export function updateCatalog(update: (current: ServiceType[]) => ServiceType[])
     }
     validatePromotion(promotion, next);
   }
+  const removedIds = new Set(readCatalog().filter(service => !next.some(row => row.id === service.id)).map(service => service.id));
+  if (removedIds.size && operations(readDatabase()).members.some(member => !member.archived
+    && member.reward?.reward === 'free' && removedIds.has(member.reward.rewardService))) {
+    throw new Error('Este serviço está vinculado a uma recompensa de fidelidade conquistada.');
+  }
   save(SERVICE_TYPES_KEY, next);
   refresh();
 }
@@ -110,7 +118,9 @@ export function updateMarketing(update: (current: MarketingData) => MarketingDat
 }
 function refresh() {
   try {
-    const db = readDatabase(), expenses = readExpenses();
+    const saved = readDatabase(), expenses = readExpenses();
+    const db = reconcileLoyalty(saved);
+    if (db !== saved) save(STORAGE_KEY, validateDatabase(db));
     readLogs();
     const catalog = readCatalog();
     const marketing = validateMarketing(read(MARKETING_KEY, emptyMarketing()));
@@ -154,7 +164,7 @@ function writeStorageBatch(entries: Record<string, string>) {
 export function commitDatabase(update: (current: Database) => Database) {
   if (snapshot.error) throw new Error(snapshot.error);
   const current = readDatabase();
-  const next = validateDatabase(update(current));
+  const next = validateDatabase(reconcileLoyalty(update(current)));
   const entries: Record<string, string> = {
     [TRANSACTIONS_KEY]: JSON.stringify(next.transactions),
     [STORAGE_KEY]: JSON.stringify(next),

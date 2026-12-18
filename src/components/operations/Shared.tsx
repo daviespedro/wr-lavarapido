@@ -35,23 +35,23 @@ export function download(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function DocumentActions({ title, lines, filename, phone, message, image, table }: {
-  title: string; lines: string[]; filename: string; phone?: string; message?: string; image?: boolean; table?: DocumentTable;
+export function DocumentActions({ title, lines, filename, phone, message, image, table, compact, preview, startSharing }: {
+  title: string; lines: string[]; filename: string; phone?: string; message?: string; image?: boolean; table?: DocumentTable; compact?: boolean; preview?: boolean; startSharing?: boolean;
 }) {
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<string | undefined>(startSharing ? message ?? '' : undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function action(kind: 'download' | 'share' | 'print' | 'image') {
-    const tab = kind === 'print' ? window.open('', '_blank') : null;
+  async function action(kind: 'download' | 'share' | 'print' | 'image' | 'preview') {
+    const tab = (kind === 'print' || kind === 'preview') ? window.open('', '_blank') : null;
     setBusy(true); setError('');
     try {
-      if (kind === 'print' && !tab) throw new Error('Permita a abertura da janela de impressão.');
+      if ((kind === 'print' || kind === 'preview') && !tab) throw new Error('Permita a abertura da janela de impressão.');
       const { buildDocument } = await import('../../lib/documents');
       const pdf = await buildDocument(title, lines, table);
       if (kind === 'image') download(await pdf.image(), filename + '.png');
       else {
         const file = new File([pdf.blob], filename + '.pdf', { type: 'application/pdf' });
-        if (kind === 'print' && tab) {
+        if (tab) {
           tab.opener = null;
           tab.location.href = URL.createObjectURL(file);
         } else if (kind === 'share') await sendFile(file);
@@ -62,14 +62,16 @@ export function DocumentActions({ title, lines, filename, phone, message, image,
       if ((cause as Error).name !== 'AbortError') setError((cause as Error).message);
     } finally { setBusy(false); }
   }
-  return <>
-    <div className="flex flex-wrap gap-2">
+  const buttons = <div className="flex flex-wrap gap-2">
+      {preview && <button className="secondary" disabled={busy} onClick={() => void action('preview')}>Visualizar PDF</button>}
       <button className="secondary" disabled={busy} onClick={() => void action('download')}>Baixar PDF</button>
-      <button className="secondary" disabled={busy} onClick={() => void action('print')}>Abrir PDF para imprimir</button>
-      <button className="secondary" disabled={busy} onClick={() => void action('share')}>Compartilhar PDF</button>
+      <button className="secondary" disabled={busy} onClick={() => void action('print')}>{compact ? 'Imprimir' : 'Abrir PDF para imprimir'}</button>
+      {!compact && <button className="secondary" disabled={busy} onClick={() => void action('share')}>Compartilhar PDF</button>}
       {image && <button className="secondary" disabled={busy} onClick={() => void action('image')}>Baixar imagem</button>}
-      {phone && <button className="secondary" onClick={() => setDraft(draft === undefined ? message ?? '' : undefined)}>Preparar WhatsApp</button>}
-    </div>
+      {phone && <button className="secondary" onClick={() => setDraft(draft === undefined ? message ?? '' : undefined)}>{compact ? 'Enviar pelo WhatsApp' : 'Compartilhar pelo WhatsApp'}</button>}
+    </div>;
+  return <>
+    {compact ? <details><summary className="primary">Compartilhar cartão</summary><div className="mt-3">{buttons}</div></details> : buttons}
     {draft !== undefined && phone && <div className="field-stack">
       <label>Revisar mensagem<textarea value={draft} onChange={event => setDraft(event.target.value)}/></label>
       <a className="secondary" href={whatsappUrl(phone, draft)} target="_blank" rel="noopener noreferrer">Abrir WhatsApp e anexar o arquivo baixado</a>

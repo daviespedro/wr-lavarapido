@@ -74,6 +74,8 @@ function ServiceEditor({ service, onClose, onSaved }: { service?: ServiceType; o
           id: service?.id ?? crypto.randomUUID(),
           name: String(fields.get('name')).trim(),
           description: String(fields.get('description')).trim(), photo,
+          category: String(fields.get('category') ?? '').trim() || undefined,
+          estimatedMinutes: fields.get('minutes') ? Number(fields.get('minutes')) : undefined,
           suggestedAmount: rawPrice ? parseMoney(rawPrice) : undefined,
           publicVisible: fields.get('visible') === 'on',
         };
@@ -85,6 +87,8 @@ function ServiceEditor({ service, onClose, onSaved }: { service?: ServiceType; o
       } catch (error) { setNotice((error as Error).message); }
     }}>
       <label>Nome do serviço<input name="name" defaultValue={service?.name} maxLength={100} required/></label>
+      <label>Categoria<input name="category" maxLength={80} defaultValue={service?.category}/></label>
+      <label>Tempo estimado em minutos<input name="minutes" type="number" min="1" max="1440" defaultValue={service?.estimatedMinutes}/></label>
       <label>Descrição<textarea name="description" defaultValue={service?.description} maxLength={1200}/></label>
       <label>Preço original / sugerido (R$)<input name="price" inputMode="decimal" defaultValue={service?.suggestedAmount === undefined ? '' : (service.suggestedAmount / 100).toFixed(2)}/></label>
       <p className="muted">Sem preço, o catálogo mostra “Consulte o valor”. Defina um preço original para criar promoções.</p>

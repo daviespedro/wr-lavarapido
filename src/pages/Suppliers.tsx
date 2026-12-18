@@ -1,10 +1,12 @@
+import { SearchPicker } from '../components/operations/SearchPicker';
+import { SupplierPurchase } from '../components/operations/SupplierPurchase';
 import { useState } from 'react';
 import { PageHeading } from '../components/Layout';
 import { DocumentActions, Field, download, fieldText, useOperation } from '../components/operations/Shared';
 import { commitDatabase, useDatabase } from '../lib/store';
 import { addTransaction } from '../lib/business';
-import { currency, digits, localDate, parseMoney, phoneLabel } from '../lib/format';
-import { operations, validateSupplier, type Purchase, type Supplier } from '../lib/operations';
+import { currency, digits, localDate, phoneLabel } from '../lib/format';
+import { operations, validateSupplier, type Supplier } from '../lib/operations';
 import { whatsappUrl } from '../lib/whatsapp';
 
 const fields = {
@@ -32,7 +34,7 @@ export function Suppliers() {
     .sort((a, b) => (ascending ? 1 : -1) * a.name.localeCompare(b.name, 'pt-BR'));
   const pages = Math.max(1, Math.ceil(rows.length / 12));
   const currentPage = Math.min(page, pages);
-  const purchases = op.purchases.filter(row => row.supplierId === detail?.id).sort((a, b) => b.date.localeCompare(a.date));
+  const purchases = op.purchases.filter(row => row.supplierId === detail?.id).reverse().sort((a, b) => b.date.localeCompare(a.date));
   function pay(id: string, paidDate: string) {
     run(() => commitDatabase(current => {
       const data = operations(current);
@@ -121,19 +123,9 @@ export function Suppliers() {
         <button className="secondary" onClick={() => setOpened('')}>Fechar ficha</button>
       </div>
       <h3>Compras</h3><p>Total adquirido {currency(purchases.reduce((sum, row) => sum + row.amount, 0))} · Última compra {purchases[0]?.date ?? '—'}</p>
-      {detail.active && <form className="filter-grid" onSubmit={event => {
-        event.preventDefault(); const form = event.currentTarget; const f = new FormData(form);
-        const row: Purchase = { id: crypto.randomUUID(), supplierId: detail.id, date: fieldText(f, 'date'), due: fieldText(f, 'due'),
-          deliveryDate: fieldText(f, 'deliveryDate'), description: fieldText(f, 'description'), amount: parseMoney(fieldText(f, 'amount')) };
-        save(data => ({ ...data, purchases: [...data.purchases, row] }), () => form.reset());
-      }}>
-        <Field label="Produto ou compra" name="description" required/><Field label="Valor (R$)" name="amount" required inputMode="decimal"/>
-        <Field label="Data da compra" name="date" type="date" defaultValue={localDate()} required/>
-        <Field label="Vencimento" name="due" type="date" defaultValue={localDate()} required/>
-        <Field label="Entrega prevista" name="deliveryDate" type="date"/><button className="primary">Registrar compra</button>
-      </form>}
+      {detail.active && <SupplierPurchase key={detail.id} supplier={detail} previous={purchases}/>}
       <ul className="record-list">{purchases.map(row => <li key={row.id}>
-        <div><strong>{row.description}</strong><p>{currency(row.amount)} · Vencimento {row.due} · {row.paidAt ? 'Pago em ' + row.paidAt : 'Pendente'}</p></div>
+        <div><strong>{row.description}</strong>{row.quantity && row.unitPrice !== undefined && <p>{row.quantity} {row.unit} × {currency(row.unitPrice)}</p>}<p>{currency(row.amount)} · Vencimento {row.due} · {row.paidAt ? 'Pago em ' + row.paidAt : 'Pendente'}</p></div>
         {row.deliveryDate && <div><p>Entrega {row.receivedAt ? 'recebida em ' + row.receivedAt : 'prevista em ' + row.deliveryDate}</p>
           {!row.receivedAt && <button className="secondary" onClick={() => save(data => ({ ...data, purchases: data.purchases.map(purchase => purchase.id === row.id ? { ...purchase, receivedAt: localDate() } : purchase) }))}>Confirmar recebimento</button>}
         </div>}
@@ -142,6 +134,9 @@ export function Suppliers() {
         }}><Field label="Data do pagamento" name="date" type="date" defaultValue={localDate()} required/><button className="secondary">Baixar no Caixa</button></form>}
       </li>)}</ul>
     </section>}
+    <SearchPicker label="Abrir fornecedor" placeholder="Nome, responsável, telefone ou cidade" rows={op.suppliers} keyOf={row => row.id}
+      title={row => row.name} description={row => [row.category, row.contact, row.phone, row.city].filter(Boolean).join(' · ')}
+      onSelect={row => { setOpened(row.id); window.scrollTo(0, 0); }}/>
     <div className="filter-grid"><Field label="Buscar fornecedor" type="search" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}/>
       <label>Categoria<select value={category} onChange={e => { setCategory(e.target.value); setPage(1); }}><option value="">Todas</option>{op.categories.map(name => <option key={name}>{name}</option>)}</select></label>
       <label>Status<select value={active} onChange={e => { setActive(e.target.value); setPage(1); }}><option value="">Todos</option><option value="yes">Ativos</option><option value="no">Inativos</option></select></label>

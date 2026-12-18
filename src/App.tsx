@@ -50,7 +50,7 @@ export default function App() {
     <a className="secondary" href="/fornecedores?novo">Novo fornecedor</a>
     <button className="secondary" onClick={() => navigate('quotes')}>Orçamentos · {pending.length} aguardando · {currency(pending.reduce((sum, row) => sum + quoteTotal(row).total, 0))}</button>
     <button className="secondary" onClick={() => navigate('suppliers')}>Fornecedores · {op.suppliers.filter(row => row.active).length} ativos</button>
-    <button className="secondary" onClick={() => navigate('loyalty')}>Fidelidade · {op.members.filter(row => loyaltyCard(db, row, clock).ready).length} recompensas</button>
+    <button className="secondary" onClick={() => navigate('loyalty')}>Fidelidade · {op.members.filter(row => !row.archived && loyaltyCard(db, row, clock).ready).length} recompensas</button>
     <button className="secondary" onClick={() => navigate('notifications')}>Notificações · {unread} não lidas</button>
   </nav>}{page === 'cash' ? <Cash month={month} setMonth={setMonth}/> : View && <View/>}{page === 'cash' && <BackupControls/>}</Layout>;
 }

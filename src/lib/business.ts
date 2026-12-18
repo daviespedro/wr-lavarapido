@@ -19,9 +19,13 @@ export function registerVehicle(db: Database, input: ReceptionInput, id: string,
   const previous = db.clients.find(c => c.phone === phone);
   const repeatVisit = input.visitId?.trim() && [...db.vehicles, ...(db.completed ?? [])].some(vehicle =>
     vehicle.client.phone === phone && vehicle.visitId === input.visitId?.trim() && localDate(new Date(vehicle.arrivedAt)) === localDate(new Date(now)));
-  const client = { phone, name: input.name.trim(), model: input.model.trim(), plate, visits: (previous?.visits ?? 0) + (repeatVisit ? 0 : 1) };
-  const vehicle: Vehicle = { id, client, serviceId: input.serviceId, serviceName: service.name, amount: input.amount, visitId: input.visitId?.trim() || id, status: 'Aguardando', arrivedAt: now };
-  return { ...db, ...(db.removedClientVehicles && { removedClientVehicles: db.removedClientVehicles.filter(key => key !== registryKey(client)) }), clients: [...db.clients.filter(c => c.phone !== phone), client], vehicles: [...db.vehicles, vehicle] };
+  const { brand: _brand, color: _color, year: _year, ...identity } = previous ?? {};
+  const client = { ...identity, phone, name: input.name.trim(), model: input.model.trim(), plate, visits: (previous?.visits ?? 0) + (repeatVisit ? 0 : 1) };
+  const knownVehicle = clientsByPlate(db).get(clientVehicleKey(client));
+  const vehicleClient = { ...client, ...(knownVehicle?.brand && { brand: knownVehicle.brand }),
+    ...(knownVehicle?.color && { color: knownVehicle.color }), ...(knownVehicle?.year && { year: knownVehicle.year }) };
+  const vehicle: Vehicle = { id, client: vehicleClient, ...(service.description && { serviceDescription: service.description }), ...(service.estimatedMinutes && { estimatedMinutes: service.estimatedMinutes }), serviceId: input.serviceId, serviceName: service.name, amount: input.amount, visitId: input.visitId?.trim() || id, status: 'Aguardando', arrivedAt: now };
+  return { ...db, ...(db.removedClientVehicles && { removedClientVehicles: db.removedClientVehicles.filter(key => key !== registryKey(client)) }), clients: [...db.clients.filter(c => c.phone !== phone), vehicleClient], vehicles: [...db.vehicles, vehicle] };
 }
 export function addTransaction(db: Database, transaction: Transaction): Database {
   if (!transaction.description.trim()) throw new Error('Informe a descrição da transação.');
@@ -82,17 +86,21 @@ export function paymentFields(amount: number, payment: PaymentMethod | PaymentPa
   if (!paymentMethods.includes(payment)) throw new Error('Selecione a forma de pagamento.');
   return { payment, paymentParts: undefined };
 }
+export function loyaltyCompletion(db: Database, vehicle: Vehicle, now: string) {
+  if (vehicle.loyaltyAt) return {};
+  const data = operations(db);
+  const eligible = new Set(data.program.serviceIds);
+  const quote = data.quotes.find(row => row.id === vehicle.quoteId);
+  const matches = quote ? quote.items.some(item => item.serviceId && eligible.has(item.serviceId)
+    && item.quantity * item.price > item.discount) : eligible.has(vehicle.serviceId);
+  const rewarded = data.redemptions.some(row => row.vehicleId === vehicle.id);
+  return { loyaltyAt: now, loyaltyCredits: data.program.enabled && vehicle.amount > 0 && matches && !rewarded ? data.program.points ?? 1 : 0 };
+}
 export function finishVehicle(db: Database, id: string, transactionId: string, now: string, day: string, payment: PaymentMethod | PaymentPart[]): Database {
   const vehicle = db.vehicles.find(v => v.id === id);
   if (!vehicle) throw new Error('Este atendimento já foi concluído.');
   if (vehicle.status !== 'Finalizado') throw new Error('Marque o serviço como finalizado antes de fechar o atendimento.');
-  const data = operations(db);
-  const eligible = new Set(data.program.serviceIds);
-  const quote = data.quotes.find(row => row.id === vehicle.quoteId);
-  const loyaltyCredits = !data.program.enabled ? 0 : quote
-    ? quote.items.reduce((sum, item) => sum + (item.serviceId && eligible.has(item.serviceId) && item.quantity * item.price > item.discount ? item.quantity : 0), 0)
-    : Number(eligible.has(vehicle.serviceId));
-  const completed = { ...vehicle, completedAt: now, loyaltyCredits };
+  const completed = { ...vehicle, completedAt: now, ...loyaltyCompletion(db, vehicle, vehicle.finalizedAt ?? now) };
   if (vehicle.complimentary && vehicle.amount === 0) {
     return { ...db, vehicles: db.vehicles.filter(v => v.id !== id), completed: [...(db.completed ?? []), completed] };
   }
@@ -163,7 +171,7 @@ export function registerClient(db: Database, input: Pick<Client, 'name' | 'phone
     throw new Error('Este modelo sem placa já está vinculado ao cliente.');
   }
   const previous = db.clients.find(client => client.phone === phone);
-  const client = { name, phone, model, plate, visits: previous?.visits ?? 0 };
+  const client = { ...previous, name, phone, model, plate, brand: undefined, color: undefined, year: undefined, visits: previous?.visits ?? 0 };
   return { ...db, ...(db.removedClientVehicles && { removedClientVehicles: db.removedClientVehicles.filter(key => key !== registryKey(client)) }), clientVehicles: [...clientsByPlate(db).values(), client],
     clients: [...db.clients.filter(entry => entry.phone !== phone), client] };
 }
@@ -181,8 +189,12 @@ export function deleteService(db: Database, id: string): Database {
   const decrement = (client: Client) => client.phone === phone && !sameVisitRemaining
     ? { ...client, visits: Math.max(0, client.visits - 1) }
     : client;
+  const redemption = db.operations?.redemptions.find(row => row.vehicleId === id);
+  const returnedReward = redemption?.reward;
   return {
     ...db,
+    ...(db.operations && returnedReward ? { operations: { ...db.operations, members: db.operations.members.map(member =>
+      member.id === redemption.memberId ? { ...member, reward: returnedReward } : member) } } : {}),
     clients: db.clients.map(decrement),
     clientVehicles: [...registry.values()].map(decrement),
     vehicles: db.vehicles.filter(entry => entry.id !== id),
@@ -211,7 +223,7 @@ export function updateClientDetails(db: Database, originalPhone: string, name: s
   const update = (client: Client) => client.phone === originalPhone ? { ...client, phone, name: name.trim() } : client;
   return {
     ...updateServiceClients(db, update),
-    ...(db.operations && { operations: { ...db.operations, members: db.operations.members.map(member => member.phone === originalPhone ? { ...member, phone } : member) } }),
+    ...(db.operations && { operations: { ...db.operations, members: db.operations.members.map(member => !member.archived && member.phone === originalPhone ? { ...member, phone } : member) } }),
     removedClientVehicles: db.removedClientVehicles?.map(key => {
       if (!key.startsWith(`${originalPhone}|`)) return key;
       const vehicleKey = key.slice(originalPhone.length + 1);
@@ -278,10 +290,10 @@ export function removeClientVehicle(db: Database, vehicle: Client): Database {
 
 
 export function deleteClient(db: Database, phone: string): Database {
-  if (operations(db).members.some(member => member.phone === phone)) throw new Error('Cliente com histórico de fidelidade vinculado.');
   const registered = [...clientsByPlate(db).values()].filter(client => client.phone === phone);
   const detached = registered.reduce((current, vehicle) => removeClientVehicle(current, vehicle), db);
-  return { ...detached, clients: detached.clients.filter(client => client.phone !== phone) };
+  return { ...detached, clients: detached.clients.filter(client => client.phone !== phone),
+    ...(db.operations && { operations: { ...db.operations, members: db.operations.members.map(member => member.phone === phone ? { ...member, archived: true } : member) } }) };
 }
 
 
@@ -293,9 +305,15 @@ export function editYardService(db: Database, id: string, serviceId: string, amo
   const service = catalog.find(entry => entry.id === serviceId);
   if (!service && serviceId !== vehicle.serviceId) throw new Error('Selecione um serviço disponível.');
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Informe um valor positivo.');
-  return { ...db, vehicles: db.vehicles.map(entry => entry.id === id ? {
-    ...entry, serviceId, serviceName: service?.name ?? serviceName(vehicle), amount,
-  } : entry) };
+  const revisedService = service && serviceId !== vehicle.serviceId ? {
+    serviceDescription: service.description, estimatedMinutes: service.estimatedMinutes,
+  } : {};
+  const updated = { ...vehicle, ...revisedService, serviceId, serviceName: service?.name ?? serviceName(vehicle), amount };
+  if (vehicle.loyaltyAt && serviceId !== vehicle.serviceId) {
+    const correction = loyaltyCompletion(db, { ...updated, loyaltyAt: undefined }, vehicle.loyaltyAt);
+    Object.assign(updated, correction);
+  }
+  return { ...db, vehicles: db.vehicles.map(entry => entry.id === id ? updated : entry) };
 }
 
 export function editTransaction(db: Database, id: string, input: Pick<Transaction, 'date' | 'description' | 'amount' | 'type'>, payment?: PaymentMethod | PaymentPart[]): Database {
@@ -317,5 +335,30 @@ export function editTransaction(db: Database, id: string, input: Pick<Transactio
     transactions: db.transactions.map(entry => entry.id === id ? next : entry),
     vehicles: db.vehicles.map(vehicle => vehicle.id === previous.vehicleId ? { ...vehicle, amount: input.amount } : vehicle),
     completed: db.completed?.map(vehicle => vehicle.id === previous.vehicleId ? { ...vehicle, amount: input.amount } : vehicle),
+  };
+}
+
+
+export function reassignWash(db: Database, id: string, phone: string): Database {
+  const vehicle = [...db.vehicles, ...(db.completed ?? [])].find(row => row.id === id);
+  const customer = db.clients.find(row => row.phone === phone);
+  if (!vehicle || !customer || vehicle.client.phone === phone) throw new Error('Selecione outro cliente cadastrado.');
+  const op = operations(db);
+  if (op.redemptions.some(row => row.vehicleId === id)) throw new Error('Atendimento com recompensa resgatada.');
+  if (vehicle.quoteId) throw new Error('Atendimento vinculado a orçamento.');
+  const member = op.members.find(row => !row.archived && row.phone === phone);
+  const receipt = db.transactions.find(row => row.vehicleId === id);
+  const at = vehicle.loyaltyAt ?? receipt?.createdAt;
+  const client = { ...vehicle.client, name: customer.name, phone, visits: customer.visits + 1 };
+  const update = <T extends Vehicle>(row: T): T => row.id !== id ? row : {
+    ...row, client, loyaltyAt: at && member && at < member.joined ? member.joined : vehicle.loyaltyAt,
+  };
+  const key = registryKey(vehicle.client);
+  return { ...db, vehicles: db.vehicles.map(update), completed: db.completed?.map(update),
+    transactions: db.transactions.map(row => row.vehicleId === id ? { ...row, serviceClient: client } : row),
+    clients: db.clients.map(row => row.phone === phone ? { ...row, visits: row.visits + 1 }
+      : row.phone === vehicle.client.phone ? { ...row, visits: Math.max(0, row.visits - 1) } : row),
+    clientVehicles: vehicle.client.plate ? [...clientsByPlate(db).values()].filter(row => registryKey(row) !== key).concat(client) : db.clientVehicles,
+    removedClientVehicles: vehicle.client.plate ? [...new Set([...(db.removedClientVehicles ?? []).filter(row => row !== registryKey(client)), key])] : db.removedClientVehicles,
   };
 }

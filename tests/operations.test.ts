@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmptyDatabase } from '../src/lib/data';
-import { deleteService, deleteTransaction, finishVehicle, registerVehicle } from '../src/lib/business';
+import { deleteService, deleteTransaction, finishVehicle, registerVehicle, loyaltyCompletion, editYardService, reassignWash } from '../src/lib/business';
 import { validateDatabase } from '../src/lib/database';
-import { applyReward, loyaltyCard, operations, quoteOrder, quoteStatus, quoteTotal, transitionQuote, validDocument, type Quote, type Supplier } from '../src/lib/operations';
+import { applyReward, loyaltyCard, operations, reconcileLoyalty, quoteOrder, quoteStatus, quoteTotal, transitionQuote, validDocument, type Quote, type Supplier } from '../src/lib/operations';
 import { pendingAlerts } from '../src/lib/notifications';
 
 const now = '2026-11-26T15:00:00.000Z';
@@ -75,7 +75,7 @@ test('supplier documents validate check digits and deleting a cash payment reope
   assert.equal(deleteTransaction(db, 'purchase-buy').operations?.purchases[0].paidAt, undefined);
 });
 
-test('a paid converted quote credits its eligible paid items individually', () => {
+test('a paid converted quote earns one credit regardless of items or quantities', () => {
   const base = createEmptyDatabase();
   const member = { id: 'm', phone: quote.phone, joined: '2026-11-25T12:00:00.000Z' };
   const setup = operations(base);
@@ -90,5 +90,62 @@ test('a paid converted quote credits its eligible paid items individually', () =
     members: [member], program: { ...setup.program, enabled: true, serviceIds: ['lavagem'], rewardService: 'lavagem' } };
   const paid = finishVehicle(base, order.vehicle.id, 'cash', now, '2026-11-26', 'PIX');
   validateDatabase(paid);
-  assert.equal(loyaltyCard(paid, member, new Date(now)).balance, 2);
+  assert.equal(loyaltyCard(paid, member, new Date(now)).balance, 1);
+});
+
+
+test('automatic cards start at zero, keep old cards, and credit only finalized washes', () => {
+  const form = { name: 'Ana', phone: quote.phone, model: 'Uno', plate: '', serviceId: 'lavagem', amount: 8000 };
+  const legacy = registerVehicle(createEmptyDatabase(), form, 'legacy', '2026-11-01T10:00:00Z');
+  legacy.vehicles[0].status = 'Finalizado';
+  let db = finishVehicle(legacy, 'legacy', 'paid-legacy', '2026-11-01T11:00:00Z', '2026-11-01', 'PIX');
+  db = reconcileLoyalty(db, new Date(now));
+  const member = db.operations!.members[0];
+  assert.equal(loyaltyCard(db, member).balance, 0);
+  assert.equal(reconcileLoyalty(db, new Date(now)), db);
+  db = reconcileLoyalty(registerVehicle(db, { ...form, phone: '11999998888' }, 'other', now), new Date(now));
+  const other = db.operations!.members.find(row => row.id !== member.id)!;
+  assert.equal(loyaltyCard(db, other).balance, 0);
+  db = registerVehicle(db, form, 'first', now);
+  assert.equal(loyaltyCard(db, member).balance, 0);
+  db.vehicles = db.vehicles.map(row => row.id === 'first' ? { ...row, status: 'Finalizado', ...loyaltyCompletion(db, row, now) } : row);
+  assert.equal(loyaltyCard(db, member).balance, 1);
+  db = editYardService(db, 'first', 'lavagem', 9000);
+  db = finishVehicle(db, 'first', 'paid-first', now, '2026-11-26', 'PIX');
+  db = validateDatabase(JSON.parse(JSON.stringify(db)));
+  assert.equal(loyaltyCard(db, member).balance, 1);
+  db = reassignWash(db, 'first', other.phone);
+  assert.equal(loyaltyCard(db, other).balance, 1);
+  assert.equal(loyaltyCard(db, member).balance, 0);
+  db = deleteService(db, 'first');
+  assert.equal(loyaltyCard(db, other).balance, 0);
+});
+
+test('ten finalized washes across two vehicles earn one alert and a preserved redeemable reward', () => {
+  const form = { name: 'Ana', phone: quote.phone, model: 'Uno', plate: 'ABC1A23', serviceId: 'lavagem', amount: 8000 };
+  let db = reconcileLoyalty(registerVehicle(createEmptyDatabase(), form, 'v0', now), new Date(now));
+  for (let i = 0; i < 11; i++) {
+    const id = 'v' + i;
+    if (i) db = registerVehicle(db, i % 2 ? { ...form, model: 'Gol', plate: 'ABC1B23' } : form, id, now);
+    db.vehicles[0].status = 'Finalizado';
+    db = reconcileLoyalty(finishVehicle(db, id, 't' + i, now, '2026-11-26', 'PIX'), new Date(now));
+  }
+  const earned = db.operations!.members[0].reward!;
+  assert.equal(earned.goal, 10);
+  const clock = new Date(now);
+  const alerts = pendingAlerts(db, [], clock).filter(row => row.title === 'Cliente completou o cartão fidelidade!');
+  assert.equal(alerts.length, 1);
+  db.operations!.alerts = alerts;
+  db.operations!.program = { ...db.operations!.program, goal: 20, rewardService: 'lavagem-simples' };
+  assert.equal(pendingAlerts(db, [], clock).filter(row => row.id === alerts[0].id).length, 0);
+  db = registerVehicle(db, form, 'free', now);
+  db = applyReward(db, 'free', 'Operador local', now);
+  assert.throws(() => applyReward(db, 'free', 'Operador local', now));
+  db.vehicles[0].status = 'Finalizado';
+  db = finishVehicle(db, 'free', 'free-transaction', now, '2026-11-26', []);
+  assert.equal(db.transactions.length, 11);
+  assert.equal(loyaltyCard(db, db.operations!.members[0], clock).balance, 1);
+  db = reconcileLoyalty(deleteService(db, 'free'), clock);
+  assert.equal(db.operations!.members[0].reward?.id, earned.id);
+  assert.equal(loyaltyCard(db, db.operations!.members[0], clock).balance, 11);
 });

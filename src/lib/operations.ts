@@ -4,7 +4,7 @@ import type { Client, Database, ServiceType, Vehicle } from './types';
 export const quoteStatuses = ['Rascunho', 'Pendente', 'Enviado', 'Aprovado', 'Recusado', 'Vencido', 'Cancelado', 'Convertido em ordem de serviço'] as const;
 export type QuoteStatus = typeof quoteStatuses[number];
 export interface QuoteItem {
-  name: string; description: string; quantity: number; price: number; discount: number; serviceId?: string;
+  name: string; description: string; quantity: number; price: number; discount: number; serviceId?: string; category?: string; estimatedMinutes?: number;
 }
 export interface Quote {
   id: string; number: number; name: string; phone: string; document: string; email: string; address: string;
@@ -21,17 +21,20 @@ export interface Supplier {
   products: string; payments: string; delivery: string; terms: string; notes: string;
 }
 export interface Purchase {
-  id: string; supplierId: string; date: string; description: string; amount: number; due: string; paidAt?: string; deliveryDate?: string; receivedAt?: string;
+  id: string; supplierId: string; date: string; description: string; amount: number; due: string; paidAt?: string; quantity?: number; unitPrice?: number; unit?: string; deliveryDate?: string; receivedAt?: string;
 }
 export interface Program {
   name: string; enabled: boolean; goal: number; serviceIds: string[]; reward: 'free' | 'fixed' | 'percent';
-  rewardService: string; value: number; days: number; rules: string; repeat: boolean;
+  rewardService: string; value: number; days: number; rules: string; repeat: boolean; points?: number; notify?: boolean;
 }
-export interface Member { id: string; phone: string; joined: string }
+export interface Member { id: string; phone: string; joined: string; archived?: boolean; reward?: EarnedReward }
+export interface EarnedReward {
+  id: string; goal: number; reward: Program['reward']; rewardService: string; value: number; days: number;
+}
 export interface Adjustment { id: string; memberId: string; at: string; amount: number; reason: string; responsible: string }
 export interface Redemption {
   id: string; memberId: string; vehicleId: string; at: string; service: string; responsible: string;
-  discount: number; credits: number;
+  discount: number; credits: number; reward?: EarnedReward;
 }
 export const notificationTypes = ['Orçamentos', 'Fidelidade', 'Fornecedores', 'Operação'] as const;
 export type NotificationType = typeof notificationTypes[number];
@@ -47,7 +50,7 @@ export const templateDefaults = {
   appointment: 'Olá, [nome_cliente]! Lembramos do seu agendamento em [data], às [horario].',
 };
 export interface Operations {
-  version: 1; sequence: number; quotes: Quote[]; suppliers: Supplier[]; categories: string[]; purchases: Purchase[];
+  version: 1; sequence: number; quoteValidityDays?: number; quotes: Quote[]; suppliers: Supplier[]; categories: string[]; purchases: Purchase[];
   program: Program; members: Member[]; adjustments: Adjustment[]; redemptions: Redemption[];
   alerts: Alert[]; preferences: { enabled: NotificationType[]; priority: NotificationType[]; days: number };
   templates: typeof templateDefaults; company: { name: string; document: string; address: string; contact: string };
@@ -55,7 +58,7 @@ export interface Operations {
 export function operations(db: Database): Operations {
   return db.operations ?? {
     version: 1, sequence: 0, quotes: [], suppliers: [], categories: [], purchases: [],
-    program: { name: 'Fidelidade WR', enabled: false, goal: 10, serviceIds: [], reward: 'free', rewardService: '', value: 0, days: 0, rules: '', repeat: true },
+    program: { name: 'Fidelidade WR', enabled: true, goal: 10, serviceIds: ['lavagem', 'lavagem-simples'], reward: 'free', rewardService: 'lavagem', value: 0, days: 0, rules: '', repeat: true },
     members: [], adjustments: [], redemptions: [], alerts: [],
     preferences: { enabled: [...notificationTypes], priority: ['Orçamentos'], days: 3 },
     templates: { ...templateDefaults }, company: { name: 'WR Lava Rápido', document: '', address: '', contact: '' },
@@ -118,24 +121,26 @@ export function loyaltyCard(db: Database, member: Member, now = new Date()) {
   const op = operations(db);
   const receipts = new Map(db.transactions.filter(t => t.type === 'entrada' && t.vehicleId).map(t => [t.vehicleId!, t]));
   const redeemedVehicles = new Set(op.redemptions.map(row => row.vehicleId));
-  const credit = (db.completed ?? []).flatMap(vehicle => {
+  const credit = [...(db.completed ?? []), ...db.vehicles.filter(row => row.status === 'Finalizado')].flatMap(vehicle => {
     const receipt = receipts.get(vehicle.id);
     const amount = vehicle.loyaltyCredits ?? Number(!!vehicle.loyaltyEligible);
-    if (!receipt || vehicle.client.phone !== member.phone || !amount
-      || redeemedVehicles.has(vehicle.id) || receipt.createdAt < member.joined) return [];
-    return [{ id: vehicle.id, at: receipt.createdAt, service: vehicle.serviceName ?? vehicle.serviceId, amount }];
+    const at = vehicle.loyaltyAt ?? receipt?.createdAt;
+    if (!at || vehicle.client.phone !== member.phone || !amount
+      || redeemedVehicles.has(vehicle.id) || at < member.joined) return [];
+    return [{ id: vehicle.id, at, service: vehicle.serviceName ?? vehicle.serviceId, amount }];
   });
   const activeOrders = new Set([...db.vehicles, ...(db.completed ?? [])].map(vehicle => vehicle.id));
   const used = op.redemptions.filter(entry => entry.memberId === member.id && activeOrders.has(entry.vehicleId));
   const adjustments = op.adjustments.filter(entry => entry.memberId === member.id);
-  const expires = (at: string) => op.program.days ? Date.parse(at) + op.program.days * 86400000 : Infinity;
+  const days = member.reward?.days ?? op.program.days;
+  const expires = (at: string, validity = days) => validity ? Date.parse(at) + validity * 86400000 : Infinity;
   // Replay oldest credits first. A spent credit cannot return when another credit expires.
   const lots: { at: string; amount: number }[] = [];
   let debt = 0;
   const events = [
-    ...credit.map(row => ({ at: row.at, amount: row.amount, expires: true })),
-    ...adjustments.map(row => ({ at: row.at, amount: row.amount, expires: true })),
-    ...used.map(row => ({ at: row.at, amount: -row.credits, expires: false })),
+    ...credit.map(row => ({ at: row.at, amount: row.amount, validity: days })),
+    ...adjustments.map(row => ({ at: row.at, amount: row.amount, validity: days })),
+    ...used.map(row => ({ at: row.at, amount: -row.credits, validity: row.reward?.days ?? days })),
   ].sort((a, b) => a.at.localeCompare(b.at) || b.amount - a.amount);
   for (const event of events) {
     if (event.amount > 0) {
@@ -145,7 +150,7 @@ export function loyaltyCard(db: Database, member: Member, now = new Date()) {
     } else {
       let need = -event.amount;
       for (const lot of lots) {
-        if (expires(lot.at) <= Date.parse(event.at)) continue;
+        if (expires(lot.at, event.validity) <= Date.parse(event.at)) continue;
         const consumed = Math.min(lot.amount, need);
         lot.amount -= consumed;
         need -= consumed;
@@ -155,29 +160,30 @@ export function loyaltyCard(db: Database, member: Member, now = new Date()) {
   }
   const live = lots.filter(lot => lot.amount && expires(lot.at) > now.getTime());
   const balance = live.reduce((sum, lot) => sum + lot.amount, 0) - debt;
-  const ready = op.program.enabled && balance >= op.program.goal && (op.program.repeat || !used.length);
-  return { balance, ready, credit, used, adjustments, nextExpiration: Math.min(...live.map(lot => expires(lot.at)), Infinity) };
+  const goal = member.reward?.goal ?? op.program.goal;
+  const ready = balance >= goal && (!!member.reward || (op.program.enabled && (op.program.repeat || !used.length)));
+  return { balance, goal, ready, credit, used, adjustments, nextExpiration: Math.min(...live.map(lot => expires(lot.at)), Infinity) };
 }
 export function applyReward(db: Database, vehicleId: string, responsible: string, at: string): Database {
   const op = operations(db);
   const vehicle = db.vehicles.find(row => row.id === vehicleId);
-  const member = op.members.find(row => row.phone === vehicle?.client.phone);
+  const member = op.members.find(row => !row.archived && row.phone === vehicle?.client.phone);
   if (!vehicle || !member || !responsible.trim() || !loyaltyCard(db, member, new Date(at)).ready
     || db.transactions.some(row => row.vehicleId === vehicleId) || op.redemptions.some(row => row.vehicleId === vehicleId)) {
     throw new Error('Recompensa indisponível para este atendimento.');
   }
-  const program = op.program;
+  const program = member.reward ?? op.program;
   if (program.reward === 'free' && vehicle.serviceId !== program.rewardService) throw new Error('Selecione o serviço configurado como recompensa.');
-  const discount = Math.min(vehicle.amount, program.reward === 'free' ? vehicle.amount
-    : program.reward === 'fixed' ? program.value : Math.round(vehicle.amount * program.value / 10000));
+  const discount = rewardDiscount(vehicle.amount, program);
   if (discount <= 0) throw new Error('O benefício precisa ter valor positivo.');
   const redemption = { id: crypto.randomUUID(), memberId: member.id, vehicleId, at, service: vehicle.serviceName ?? vehicle.serviceId,
-    responsible: responsible.trim(), discount, credits: program.goal };
+    responsible: responsible.trim(), discount, credits: program.goal, reward: member.reward };
   return { ...db, vehicles: db.vehicles.map(row => row.id === vehicleId ? { ...row, amount: row.amount - discount, complimentary: row.amount === discount } : row),
-    operations: { ...op, redemptions: [...op.redemptions, redemption] } };
+    operations: { ...op, members: op.members.map(row => row.id === member.id ? { ...row, reward: undefined } : row), redemptions: [...op.redemptions, redemption] } };
 }
 export function validateProgram(program: Program, catalog?: ServiceType[]) {
-  if (!program.name.trim() || !Number.isSafeInteger(program.goal) || program.goal < 1
+  if (!program.name.trim() || !Number.isSafeInteger(program.goal) || program.goal < 1 || program.goal > 100
+    || (program.points !== undefined && (!Number.isSafeInteger(program.points) || program.points < 1 || program.points > 100))
     || !Number.isSafeInteger(program.days) || program.days < 0 || program.days > 3650
     || !['free', 'fixed', 'percent'].includes(program.reward)
     || (program.enabled && (!program.serviceIds.length || (catalog && program.serviceIds.some(id => !catalog.some(s => s.id === id)))
@@ -194,6 +200,7 @@ export function validateOperations(value: Operations) {
   const lists = [value?.quotes, value?.suppliers, value?.categories, value?.purchases, value?.members,
     value?.adjustments, value?.redemptions, value?.alerts];
   if (value?.version !== 1 || !Number.isSafeInteger(value.sequence) || value.sequence < 0
+    || (value.quoteValidityDays !== undefined && (!Number.isSafeInteger(value.quoteValidityDays) || value.quoteValidityDays < 1 || value.quoteValidityDays > 365))
     || lists.some(list => !Array.isArray(list)) || !value.program || !value.preferences || !value.company || !value.templates) {
     throw new Error('Dados dos módulos operacionais inválidos.');
   }
@@ -202,7 +209,7 @@ export function validateOperations(value: Operations) {
   if (![value.quotes, value.suppliers, value.purchases, value.members, value.adjustments, value.redemptions, value.alerts].every(unique)
     || new Set(value.quotes.map(q => q.number)).size !== value.quotes.length
     || new Set(value.redemptions.map(r => r.vehicleId)).size !== value.redemptions.length
-    || new Set(value.members.map(m => m.phone)).size !== value.members.length) throw new Error('Registros operacionais duplicados.');
+    || new Set(value.members.filter(m => !m.archived).map(m => m.phone)).size !== value.members.filter(m => !m.archived).length) throw new Error('Registros operacionais duplicados.');
   if (!Array.isArray(value.program.serviceIds) || !Array.isArray(value.preferences.enabled)
     || !Array.isArray(value.preferences.priority) || !Number.isInteger(value.preferences.days)
     || value.preferences.days < 0 || value.preferences.days > 30
@@ -213,7 +220,11 @@ export function validateOperations(value: Operations) {
       && typeof alert.title === 'string' && typeof alert.description === 'string'
       && /^\/(?:orcamentos|fornecedores|fidelidade|caixa|clientes)?(?:#[\w-]+)?$/.test(alert.href)
       && Number.isFinite(Date.parse(alert.at)))
-    || !value.members.every(member => validPhone(member.phone) && Number.isFinite(Date.parse(member.joined)))
+    || !value.members.every(member => validPhone(member.phone) && Number.isFinite(Date.parse(member.joined))
+      && (!member.reward || (typeof member.reward.id === 'string' && Number.isSafeInteger(member.reward.goal)
+        && member.reward.goal > 0 && member.reward.goal <= 100 && ['free', 'fixed', 'percent'].includes(member.reward.reward)
+        && typeof member.reward.rewardService === 'string' && moneyValid(member.reward.value) && Number.isSafeInteger(member.reward.days)
+        && member.reward.days >= 0)))
     || !value.adjustments.every(row => value.members.some(member => member.id === row.memberId) && Number.isSafeInteger(row.amount)
       && row.amount !== 0 && row.reason.trim() && row.responsible.trim() && Number.isFinite(Date.parse(row.at)))
     || !value.redemptions.every(row => value.members.some(member => member.id === row.memberId) && row.vehicleId
@@ -228,7 +239,7 @@ export function validateOperations(value: Operations) {
   for (const supplier of value.suppliers) validateSupplier(supplier);
   for (const purchase of value.purchases) {
     if (!value.suppliers.some(s => s.id === purchase.supplierId) || !dateValid(purchase.date)
-      || !dateValid(purchase.due) || (!!purchase.deliveryDate && !dateValid(purchase.deliveryDate)) || !moneyValid(purchase.amount) || !purchase.amount || !purchase.description.trim()) throw new Error('Compra inválida.');
+      || !dateValid(purchase.due) || (!!purchase.deliveryDate && !dateValid(purchase.deliveryDate)) || !moneyValid(purchase.amount) || !purchase.amount || !purchase.description.trim() || (purchase.unitPrice !== undefined && (!moneyValid(purchase.unitPrice) || !purchase.quantity || purchaseTotal(purchase.quantity, purchase.unitPrice) !== purchase.amount || !purchase.unit?.trim()))) throw new Error('Compra inválida.');
   }
 }
 
@@ -255,4 +266,53 @@ export function quoteOrder(db: Database, quote: Quote, at: string): { vehicle: V
       serviceName: 'Orçamento nº ' + quote.number,
     },
   };
+}
+
+export const localOperator = 'Operador local';
+
+export function reconcileLoyalty(db: Database, now = new Date()): Database {
+  if (!db.operations && !db.clients.length) return db;
+  const op = operations(db);
+  const known = new Set(op.members.filter(row => !row.archived).map(row => row.phone));
+  const members: Member[] = [...op.members, ...db.clients.filter(row => !known.has(row.phone)).map(row => ({
+    id: crypto.randomUUID(), phone: row.phone, joined: now.toISOString(),
+  }))];
+  const legacyDefault = !op.program.enabled && !op.program.serviceIds.length && !op.program.rewardService && op.program.points === undefined;
+  const program = legacyDefault ? { ...op.program, enabled: true, serviceIds: ['lavagem', 'lavagem-simples'], rewardService: 'lavagem', points: 1 } : op.program;
+  const updated = { ...db, operations: { ...op, program, members } };
+  let changed = !db.operations || legacyDefault || members.length !== op.members.length;
+  updated.operations.members = members.map(member => {
+    if (member.archived) return member;
+    const card = loyaltyCard(updated, member, now);
+    if (card.ready && !member.reward) {
+      changed = true;
+      return { ...member, reward: { id: crypto.randomUUID(), goal: program.goal, reward: program.reward,
+        rewardService: program.rewardService, value: program.value, days: program.days } };
+    }
+    return member;
+  });
+  return changed ? updated : db;
+}
+
+export function rewardApplies(db: Database, phone: string, serviceId: string) {
+  const op = operations(db);
+  const member = op.members.find(row => !row.archived && row.phone === phone);
+  if (!member || !loyaltyCard(db, member).ready) return false;
+  const reward = member.reward ?? op.program;
+  return reward.reward !== 'free' || reward.rewardService === serviceId;
+}
+
+export function purchaseTotal(quantity: number, unitPrice: number) {
+  const thousandths = Math.round(quantity * 1000);
+  if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000
+    || Math.abs(quantity * 1000 - thousandths) > 0.00001 || !moneyValid(unitPrice) || unitPrice <= 0) return NaN;
+  const subtotal = thousandths * unitPrice;
+  if (!Number.isSafeInteger(subtotal)) return NaN;
+  const total = Math.round(subtotal / 1000);
+  return moneyValid(total) ? total : NaN;
+}
+
+export function rewardDiscount(amount: number, terms: Pick<Program, 'reward' | 'value'>) {
+  return Math.min(amount, terms.reward === 'free' ? amount
+    : terms.reward === 'fixed' ? terms.value : Math.round(amount * terms.value / 10000));
 }

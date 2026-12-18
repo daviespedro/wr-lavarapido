@@ -409,3 +409,40 @@ select option { color: var(--text); background: var(--surface-2); }
   .sidebar nav { justify-content: flex-start; }
   .field-stack .filter-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.loyalty-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 12px; }
+.loyalty-metric { display: grid; justify-items: start; gap: 5px; padding: 16px; text-align: left; }
+.loyalty-metric strong { font-size: 1.65rem; }
+.loyalty-metric[aria-pressed="true"] { border-color: #e71d36; }
+.loyalty-stamp-card { display: grid; gap: 12px; width: min(100%, 540px); padding: clamp(14px, 4vw, 26px); border: 1px solid #45454b; border-radius: 22px; background: #17171b; color: #f6f6f7; }
+.loyalty-stamp-card.is-ready { border-color: #3aa872; }
+.loyalty-stamp-card h2 { font-size: 1.5rem; }
+.loyalty-name { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.loyalty-stamps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(4px, 2vw, 12px); }
+.loyalty-stamps span { aspect-ratio: 1; display: grid; place-items: center; border-radius: 14px; background: #33333a; color: #dedee1; transition: background .2s ease, color .2s ease; }
+.loyalty-stamps span.is-filled { background: #c51930; color: white; }
+.loyalty-stamps svg { width: min(52%, 25px); }
+.loyalty-stamp-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.loyalty-stamp-card.is-ready .loyalty-stamp-status { color: #8be2af; }
+.loyalty-reward { border: 1px solid #3aa872; padding: 12px; border-radius: 12px; }
+
+.record-picker { min-width: 0; display: grid; gap: 6px; }
+.record-search { display: flex; align-items: center; gap: 9px; }
+.record-search input { flex: 1; min-width: 0; width: 100%; }
+.record-options { max-height: 270px; overflow: auto; list-style: none; border: 1px solid var(--line, #48484d); border-radius: 12px; padding: 4px; }
+.record-options > li > button { width: 100%; min-height: 44px; display: grid; text-align: left; padding: 8px 10px; border-radius: 8px; gap: 2px; overflow-wrap: anywhere; }
+.record-options > li > button:hover, .record-options > li > button:focus-visible { background: color-mix(in srgb, currentColor 10%, transparent); }
+.record-options small { opacity: .85; }
+.quote-flow { display: grid; align-items: start; gap: 16px; }
+.quote-flow > * { min-width: 0; }
+.quote-flow h2 { font-size: 1.18rem; font-weight: 700; }
+.quote-customer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.quote-item { padding: 12px; border: 1px solid var(--line, #48484d); border-radius: 14px; min-width: 0; }
+.quote-item legend { max-width: 100%; overflow-wrap: anywhere; padding: 0 5px; font-weight: 700; }
+.quote-item-main { display: grid; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 8px; }
+.quote-item-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.quote-total { font-size: 1.45rem; }
+@media (min-width: 1180px) {
+  .quote-flow { grid-template-columns: minmax(0, 1fr) minmax(240px, 290px); }
+  .quote-summary { position: sticky; top: 18px; }
+}

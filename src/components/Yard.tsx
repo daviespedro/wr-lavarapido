@@ -6,7 +6,7 @@ import { completionUrl } from '../lib/whatsapp';
 import { localDate } from '../lib/format';
 import { matchesCustomer } from '../lib/customer-search';
 import { commitDatabase, useDatabase } from '../lib/store';
-import { finishVehicle, hasVehicleIncome } from '../lib/business';
+import { finishVehicle, hasVehicleIncome, loyaltyCompletion } from '../lib/business';
 import type { PaymentPart, VehicleStatus } from '../lib/types';
 
 const groups: { status: VehicleStatus; label: string }[] = [
@@ -29,7 +29,9 @@ export function Yard() {
       commitDatabase(current => ({ ...current, vehicles: current.vehicles.map(vehicle => {
         if (vehicle.id !== selectedVehicle.id || vehicle.status === status) return vehicle;
         changed = true;
-        return { ...vehicle, status, finalizedAt: status === 'Finalizado' ? new Date().toISOString() : undefined };
+        const now = new Date().toISOString();
+        return { ...vehicle, status, finalizedAt: status === 'Finalizado' ? now : undefined,
+          ...(status === 'Finalizado' ? loyaltyCompletion(current, vehicle, now) : {}) };
       }) }));
       if (changed && status === 'Finalizado') window.open(completionUrl(selectedVehicle.client), '_blank', 'noopener,noreferrer');
     } catch (error) { setSelected(null); setNotice({ message: (error as Error).message, error: true }); }

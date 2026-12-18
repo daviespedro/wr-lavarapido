@@ -30,13 +30,14 @@ export function pendingAlerts(db: Database, expenses: RecurringExpense[], now = 
       add('quote:' + quote.id + ':' + entry.status + ':' + entry.at, 'Orçamentos', 'Orçamento ' + entry.status.toLowerCase(), label, href, entry.at);
     }
   }
-  if (data.program.enabled) for (const member of data.members) {
+  for (const member of data.members) {
+    if (member.archived) continue;
     const client = db.clients.find(row => row.phone === member.phone);
     if (!client) continue;
     const card = loyaltyCard(db, member, now);
     const href = '/fidelidade#' + member.id;
     const cycle = card.used.length;
-    if (card.ready) add('loyalty:ready:' + member.id + ':' + cycle, 'Fidelidade', 'Recompensa disponível', client.name, href);
+    if (card.ready && data.program.notify !== false) add('loyalty:ready:' + (member.reward?.id ?? member.id + ':' + cycle), 'Fidelidade', 'Cliente completou o cartão fidelidade!', client.name + ' completou a meta de ' + card.goal + ' créditos e tem uma recompensa disponível.', href);
     else if (card.balance === data.program.goal - 1 && card.balance > 0) add('loyalty:close:' + member.id + ':' + cycle, 'Fidelidade', 'Cliente a um crédito da recompensa', client.name, href);
     if (card.nextExpiration <= daysAhead.getTime()) add('loyalty:expire:' + member.id + ':' + card.nextExpiration, 'Fidelidade', 'Créditos próximos do vencimento', client.name, href);
     for (const row of card.used) add('loyalty:used:' + row.id, 'Fidelidade', 'Recompensa resgatada', client.name + ' · ' + row.service, href, row.at);
