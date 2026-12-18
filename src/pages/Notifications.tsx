@@ -2,33 +2,39 @@ import { useState } from 'react';
 import { PageHeading } from '../components/Layout';
 import { Field, fieldText, useOperation } from '../components/operations/Shared';
 import { useDatabase } from '../lib/store';
-import { notificationTypes, operations, templateDefaults, type NotificationType } from '../lib/operations';
+import { notificationTypes, operations, templateDefaults, type Alert, type NotificationType } from '../lib/operations';
 
 const templateLabels = { quote: 'Orçamento', ready: 'Veículo pronto', loyalty: 'Progresso de fidelidade', reward: 'Recompensa disponível', appointment: 'Lembrete de agendamento' };
+const inArchive = (alert: Alert) => !!(alert.read || alert.archived);
 
 export function Notifications() {
   const { db } = useDatabase();
   const op = operations(db);
   const { save, notice } = useOperation();
   const [category, setCategory] = useState('');
-  const [view, setView] = useState('recent');
+  const [view, setView] = useState('unread');
   const rows = op.alerts.filter(row => (!category || row.type === category)
-    && (view === 'all' || (view === 'archived' ? row.archived : !row.archived))).sort((a, b) => Number(b.priority) - Number(a.priority) || b.at.localeCompare(a.at));
+    && (view === 'all' || (view === 'archived' ? inArchive(row) : !inArchive(row)))).sort((a, b) => Number(b.priority) - Number(a.priority) || b.at.localeCompare(a.at));
+  function markRead(id?: string) {
+    save(data => ({ ...data, alerts: data.alerts.map(row => id === undefined || row.id === id
+      ? { ...row, read: true, archived: true } : row) }));
+  }
   return <div className="field-stack">
     <PageHeading section="OPERAÇÃO" title="Notificações">Alertas e histórico da operação</PageHeading>
     {notice && <p className="notice error" role="alert">{notice}</p>}
     <div className="filter-grid">
       <label>Categoria<select value={category} onChange={e => setCategory(e.target.value)}><option value="">Todas</option>{notificationTypes.map(type => <option key={type}>{type}</option>)}</select></label>
-      <label>Exibir<select value={view} onChange={e => setView(e.target.value)}><option value="recent">Recentes</option><option value="archived">Arquivadas</option><option value="all">Histórico</option></select></label>
-      <button className="secondary" onClick={() => save(data => ({ ...data, alerts: data.alerts.map(row => ({ ...row, read: true })) }))}>Marcar todas como lidas</button>
+      <label>Exibir<select value={view} onChange={e => setView(e.target.value)}><option value="unread">Não lidas</option><option value="archived">Arquivadas</option><option value="all">Histórico</option></select></label>
+      <button className="secondary" disabled={!op.alerts.some(row => !inArchive(row))} onClick={() => markRead()}>Marcar todas como lidas</button>
     </div>
     <div className="catalog-grid">{rows.map(row => <article className="panel marketing-panel field-stack" key={row.id}>
       <p>{row.type} · {row.priority ? 'Prioritária' : 'Normal'} · {row.read ? 'Lida' : 'Não lida'}</p>
       <h2>{row.title}</h2><p>{row.description}</p><p className="muted">{new Date(row.at).toLocaleString('pt-BR')}</p>
       <div className="flex flex-wrap gap-2">
-        <a className="secondary" href={row.href} onClick={() => save(data => ({ ...data, alerts: data.alerts.map(item => item.id === row.id ? { ...item, read: true } : item) }))}>Abrir registro</a>
-        {!row.read && <button className="secondary" onClick={() => save(data => ({ ...data, alerts: data.alerts.map(item => item.id === row.id ? { ...item, read: true } : item) }))}>Marcar como lida</button>}
-        <button className="secondary" onClick={() => save(data => ({ ...data, alerts: data.alerts.map(item => item.id === row.id ? { ...item, archived: !item.archived, read: true } : item) }))}>{row.archived ? 'Restaurar' : 'Arquivar'}</button>
+        <a className="secondary" href={row.href} onClick={() => { if (!inArchive(row)) markRead(row.id); }}>Abrir registro</a>
+        {inArchive(row)
+          ? <button className="secondary" onClick={() => save(data => ({ ...data, alerts: data.alerts.map(item => item.id === row.id ? { ...item, archived: false, read: false } : item) }))}>Marcar como não lida</button>
+          : <button className="secondary" onClick={() => markRead(row.id)}>Marcar como lida</button>}
       </div>
     </article>)}</div>
     {!rows.length && <p className="muted">Nenhuma notificação nesta visualização.</p>}
