@@ -244,12 +244,11 @@ export function validateOperations(value: Operations) {
 }
 
 export function validateSupplier(supplier: Supplier) {
-  if (!supplier.name.trim() || !supplier.category.trim()
-    || !['Física', 'Jurídica'].includes(supplier.kind)
-    || !validDocument(supplier.document, supplier.kind === 'Física' ? 11 : 14)
+  if (typeof supplier.name !== 'string' || !supplier.name.trim()
+    || (supplier.document && !validDocument(supplier.document))
     || (supplier.zip && digits(supplier.zip).length !== 8)
     || (supplier.state && !/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(supplier.state))
-    || [supplier.phone, supplier.whatsapp].some(phone => phone && !validPhone(phone))) throw new Error('Confira nome, categoria, documento, telefones, CEP e UF.');
+    || [supplier.phone, supplier.whatsapp].some(phone => phone && !validPhone(phone))) throw new Error('Confira o nome e os dados opcionais informados.');
 }
 
 export function quoteOrder(db: Database, quote: Quote, at: string): { vehicle: Vehicle; client: Client } {

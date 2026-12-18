@@ -1,0 +1,21 @@
+.quotes-page { font-size: 17px; }
+.quotes-page h2 { font-size: 1.25rem; font-weight: 700; }
+.quotes-page .primary, .quotes-page .secondary { min-height: 48px; height: auto; white-space: normal; }
+.quotes-page input, .quotes-page select, .quotes-page textarea { font-size: 16px; }
+.quotes-page summary { cursor: pointer; padding-block: 8px; }
+.quote-create { width: min(100%, 920px); margin-inline: auto; }
+.quote-create > section { min-width: 0; }
+.quote-create .quote-customer { align-items: start; }
+.quote-create .quote-customer .record-picker { flex: 1 1 280px; }
+.quote-client-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; overflow-wrap: anywhere; }
+.quote-line { min-width: 0; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); padding-top: 10px; }
+.quote-line legend { font-weight: 700; padding-right: 8px; overflow-wrap: anywhere; max-width: 100%; }
+.quote-line-fields, .quote-finalize { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.quote-line-fields > label { flex: 0 1 180px; min-width: 0; }
+.quote-finalize { justify-content: space-between; }
+.quote-document-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
+.quote-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 8px; }
+.quote-metrics > div { padding: 12px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .quote-finalize .primary { width: 100%; }
+}

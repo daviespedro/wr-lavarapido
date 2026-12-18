@@ -1,10 +1,12 @@
+import { Download, FileText, MessageCircle, Plus, Printer } from 'lucide-react';
+import { whatsappUrl } from '../lib/whatsapp';
+import './Quotes.css';
 import { CustomerPicker, useCustomerVehicles } from '../components/operations/CustomerPicker';
-import { SearchPicker } from '../components/operations/SearchPicker';
 import { QuickQuoteRecord } from '../components/operations/QuickQuoteRecord';
 import type { Client } from '../lib/types';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageHeading } from '../components/Layout';
-import { DocumentActions, DocumentPreview, Field, fieldText, useOperation } from '../components/operations/Shared';
+import { DocumentPreview, download, sendFile, Field, fieldText, useOperation } from '../components/operations/Shared';
 import { commitDatabase, useDatabase } from '../lib/store';
 import { clientsByPlate, clientVehicleKey } from '../lib/business';
 import { currency, digits, localDate, normalizePlate, numberLabel, parseMoney, phoneLabel } from '../lib/format';
@@ -61,9 +63,9 @@ export function Quotes() {
   const [selectedPhone, setSelectedPhone] = useState('');
   const [pickedVehicle, setPickedVehicle] = useState('');
   const [quick, setQuick] = useState<'customer' | 'vehicle' | 'update' | 'update-vehicle'>();
-  const [adding, setAdding] = useState(false);
+  const submitting = useRef(false);
   const [savingError, setSavingError] = useState('');
-  const [shareId, setShareId] = useState('');
+  const [generatedId, setGeneratedId] = useState('');
   const linkedPhone = selectedPhone || (draft?.number ? draft.phone : '');
   const registered = db.clients.find(row => row.phone === linkedPhone);
   const vehicles = vehicleIndex.get(linkedPhone) ?? [];
@@ -78,7 +80,9 @@ export function Quotes() {
     setSelectedPhone(quote.phone);
     const match = vehicleIndex.get(quote.phone)?.find(row => row.plate ? row.plate === quote.plate : !quote.plate && row.model === quote.model);
     setPickedVehicle(match ? clientVehicleKey(match) : '');
-    setAdding(false); setSavingError(''); setDraft(quote);
+    submitting.current = false;
+    setSavingError(''); setDraft(quote);
+    window.scrollTo(0, 0);
   }
   let amounts: ReturnType<typeof quoteTotal> | undefined;
   try { if (draft) amounts = quoteTotal(draft); } catch { /* Incomplete form. */ }
@@ -88,14 +92,14 @@ export function Quotes() {
   function item(index: number, fields: Partial<QuoteItem>) {
     setDraft(current => current && ({ ...current, items: current.items.map((row, i) => i === index ? { ...row, ...fields } : row) }));
   }
-  function saveDraft(action: string) {
-    if (!draft) return;
+  function saveDraft() {
+    if (!draft || submitting.current) return;
+    submitting.current = true;
     setSavingError('');
     try {
       const next = { ...draft, name: draft.name.trim(), phone: digits(draft.phone), plate: normalizePlate(draft.plate) };
       validateQuote(next);
       if (next.plate && !/^[A-Z]{3}\d[A-Z\d]\d{2}$/.test(next.plate)) throw new Error('Informe uma placa válida.');
-      let saved: Quote | undefined;
       commitDatabase(current => {
         const data = operations(current);
         const previous = data.quotes.find(row => row.id === next.id);
@@ -105,21 +109,28 @@ export function Quotes() {
         const currentQuote = needsReview ? transitionQuote(previous, 'Pendente', at) : previous;
         const quote = { ...next, number: previous?.number ?? data.sequence + 1, status: currentQuote?.status ?? next.status,
           history: currentQuote?.history ?? [{ status: next.status, at }] };
-        saved = quote;
         return { ...current, operations: { ...data, sequence: Math.max(data.sequence, quote.number), quotes: [...data.quotes.filter(row => row.id !== quote.id), quote] } };
       });
       setOpened(next.id); setDraft(undefined); window.scrollTo(0, 0);
-      setShareId(action === 'share' ? next.id : '');
-      if (action === 'pdf' && saved) {
-        const tab = window.open('', '_blank');
-        if (!tab) throw new Error('Orçamento salvo. Permita a abertura de janelas para visualizar o PDF.');
-        tab.opener = null;
-        const { title, lines, table } = quoteDocumentData(saved, op.company);
-        void import('../lib/documents').then(async ({ buildDocument }) => {
-          tab.location.href = URL.createObjectURL((await buildDocument(title, lines, table)).blob);
-        }).catch(() => { tab.close(); setSavingError('Orçamento salvo. Não foi possível abrir o PDF.'); });
-      }
-    } catch (cause) { setSavingError((cause as Error).message); }
+      setGeneratedId(next.id);
+    } catch (cause) {
+      submitting.current = false;
+      setSavingError((cause as Error).message);
+    }
+  }
+  function showHistory() {
+    setDraft(undefined);
+    setOpened('');
+    setGeneratedId('');
+    setSavingError('');
+    if (location.search || location.hash) history.replaceState(null, '', location.pathname);
+    window.scrollTo(0, 0);
+  }
+  function openQuote(id: string) {
+    setDraft(undefined);
+    setOpened(id);
+    setGeneratedId('');
+    window.scrollTo(0, 0);
   }
   function setStatusOf(id: string, next: QuoteStatus) {
     if (next === 'Cancelado' && !confirm('Cancelar este orçamento?')) return;
@@ -142,104 +153,97 @@ export function Quotes() {
         operations: { ...data, quotes: data.quotes.map(row => row.id === id ? converted : row) } };
     }));
   }
-  return <div className="field-stack">
-    <PageHeading section="COMERCIAL" title="Orçamentos">Propostas e ordens de serviço</PageHeading>
+  return <div className="quotes-page field-stack">
+    <PageHeading section="COMERCIAL" title={draft ? draft.number ? 'Editar orçamento' : 'Novo orçamento' : detail ? 'Orçamento nº ' + detail.number : 'Histórico de orçamentos'}>
+      {draft ? 'Escolha o cliente e os serviços para gerar o orçamento.' : detail ? detail.name : 'Consulte, envie ou imprima os orçamentos salvos.'}
+    </PageHeading>
     {notice && <p className="notice error" role="alert">{notice}</p>}
-    <div className="flex flex-wrap items-start gap-2">
-      <button className="primary" disabled={!!error} onClick={() => { setOpened(''); editQuote(emptyQuote(defaultDays)); }}>Novo orçamento</button>
-      <details className="panel marketing-panel"><summary>Configurar validade</summary>
-        <form className="field-stack mt-2" onSubmit={event => {
-          event.preventDefault(); const form = event.currentTarget; const days = Number(fieldText(new FormData(form), 'days'));
-          save(data => ({ ...data, quoteValidityDays: days }), () => form.closest('details')?.removeAttribute('open'));
-        }}><Field label="Validade padrão em dias" name="days" type="number" min="1" max="365" required defaultValue={defaultDays}/><button className="secondary">Salvar validade</button></form>
-      </details>
-    </div>
-    {draft && <form className="quote-flow" onSubmit={event => { event.preventDefault(); saveDraft((event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') ?? 'save'); }}>
-      <div className="field-stack">
-        <section className="panel marketing-panel field-stack">
-          <h2>Cliente e veículo</h2>
+    {(draft || detail) && <div><button type="button" className="secondary" onClick={showHistory}>Voltar aos orçamentos</button></div>}
+    {draft && <form className="quote-create field-stack" onInvalid={event => {
+      const section = (event.target as HTMLElement).closest('details');
+      if (section) section.open = true;
+    }} onSubmit={event => { event.preventDefault(); saveDraft(); }}>
+      <section className="panel marketing-panel field-stack">
+        <h2>1. Cliente e veículo</h2>
+        <div className="quote-customer">
           <CustomerPicker clients={db.clients} vehicles={vehicleIndex} onSelect={selectCustomer}/>
-          <div className="quote-customer">
-            <div><strong>{draft.name || 'Nenhum cliente selecionado'}</strong>{draft.phone && <p>{phoneLabel(draft.phone)}</p>}
-              {draft.model && <p>{draft.model}{draft.plate ? ' · ' + draft.plate : ''}</p>}</div>
-            <button className="secondary" type="button" onClick={() => setQuick('customer')}>Novo cliente</button>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            {!!vehicles.length && <label>Veículo<select value={pickedVehicle} onChange={event => {
-              const key = event.target.value; setPickedVehicle(key);
-              setDraft({ ...draft, ...vehicleValues(vehicles.find(row => clientVehicleKey(row) === key)) });
-            }}><option value="">Sem veículo vinculado</option>{vehicles.map(row => <option key={clientVehicleKey(row)} value={clientVehicleKey(row)}>{row.model} · {row.plate || 'Sem placa'}</option>)}</select></label>}
-            {registered && <button type="button" className="secondary" onClick={() => setQuick('vehicle')}>Cadastrar veículo</button>}
+          <button className="secondary" type="button" onClick={() => setQuick('customer')}><Plus size={18}/> Novo cliente</button>
+        </div>
+        {draft.name && <div className="quote-client-summary">
+          <strong>{draft.name}</strong>{draft.phone && <span>{phoneLabel(draft.phone)}</span>}
+          {vehicles.length > 1 ? <label>Veículo<select value={pickedVehicle} onChange={event => {
+            const key = event.target.value;
+            setPickedVehicle(key);
+            setDraft({ ...draft, ...vehicleValues(vehicles.find(row => clientVehicleKey(row) === key)) });
+          }}><option value="">Sem veículo vinculado</option>{vehicles.map(row => <option key={clientVehicleKey(row)} value={clientVehicleKey(row)}>{row.model} · {row.plate || 'Sem placa'}</option>)}</select></label>
+          : <span>{[draft.model, draft.plate].filter(Boolean).join(' · ') || 'Sem veículo vinculado'}</span>}
+          {registered && !vehicles.length && <button type="button" className="secondary" onClick={() => setQuick('vehicle')}>Cadastrar veículo</button>}
+        </div>}
+        <details><summary>Editar dados</summary><div className="field-stack mt-3">
+          <div className="filter-grid">{([...customerFields, ...vehicleFields] as TextKey[]).map(field => <Field key={field} label={textFields[field]}
+            type={field === 'phone' ? 'tel' : field === 'email' ? 'email' : 'text'} value={draft[field]} onChange={e => change(field, e.target.value)}/>)}</div>
+          <div className="flex flex-wrap gap-2">
+            {registered && <button type="button" className="secondary" onClick={() => setQuick('update')}>Atualizar cadastro do cliente</button>}
+            {registered && vehicles.length > 0 && <button type="button" className="secondary" onClick={() => setQuick('vehicle')}>Cadastrar outro veículo</button>}
             {registered && pickedVehicle && <button type="button" className="secondary" onClick={() => setQuick('update-vehicle')}>Atualizar cadastro do veículo</button>}
             {draft.model && <button type="button" className="secondary" onClick={() => { setPickedVehicle(''); setDraft({ ...draft, ...vehicleValues() }); }}>Remover veículo do orçamento</button>}
           </div>
-          <details><summary>Dados nesta proposta</summary><div className="filter-grid mt-3">
-            {[...customerFields.slice(0, 2), ...vehicleFields].map(key => {
-              const field = key as TextKey;
-              return <Field key={field} label={textFields[field]} type={field === 'phone' ? 'tel' : 'text'} value={draft[field]} onChange={e => change(field, e.target.value)}/>;
-            })}
+        </div></details>
+      </section>
+
+      <section className="panel marketing-panel field-stack">
+        <h2>2. Serviços</h2>
+        <label htmlFor="quote-service">Escolher serviço</label><select id="quote-service" value="" onChange={event => {
+          const row = catalog.find(entry => entry.id === event.target.value);
+          if (row) setDraft(current => current && ({ ...current, items: [...current.items, { ...blankItem, serviceId: row.id,
+            name: row.name, description: row.description ?? '', category: row.category, estimatedMinutes: row.estimatedMinutes, price: row.suggestedAmount ?? NaN }] }));
+        }}>
+          <option value="">Selecione um serviço</option>
+          {catalog.map(row => <option key={row.id} value={row.id}>{row.name} · {row.suggestedAmount === undefined ? 'Informe o valor' : currency(row.suggestedAmount)}</option>)}
+        </select>
+        {draft.items.map((row, index) => <fieldset className="quote-line" key={index}>
+          <legend>{row.name || 'Serviço personalizado'}</legend>
+          {!row.serviceId && <Field label="Nome do serviço" required value={row.name} onChange={event => item(index, { name: event.target.value })}/>}
+          <div className="quote-line-fields">
+            <Field label="Valor unitário (R$)" type="number" required min="0" step="0.01" value={Number.isFinite(row.price) ? row.price / 100 : ''} onChange={event => item(index, { price: parseMoney(event.target.value) })}/>
+            {row.quantity !== 1 && <p>Quantidade <strong>{row.quantity}</strong></p>}
+            <button className="secondary" type="button" aria-label={'Remover ' + (row.name || 'serviço personalizado')} onClick={() => setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })}>Remover</button>
+          </div>
+          <details><summary>Editar serviço</summary><div className="field-stack mt-3">
+            <label>Descrição<textarea rows={2} value={row.description} onChange={event => item(index, { description: event.target.value })}/></label>
+            <Field label="Quantidade" type="number" required min="1" value={row.quantity || ''} onChange={event => item(index, { quantity: Number(event.target.value) })}/>
+            <Field label="Desconto do item (R$)" type="number" min="0" step="0.01" value={row.discount / 100} onChange={event => item(index, { discount: parseMoney(event.target.value || '0') })}/>
+            <button className="secondary" type="button" onClick={() => setDraft({ ...draft, items: [...draft.items, { ...row }] })}>Duplicar item</button>
           </div></details>
-        </section>
-        <section className="panel marketing-panel field-stack">
-          <h2>Serviços</h2>
-          <button className="primary" type="button" onClick={() => setAdding(!adding)} aria-expanded={adding}>+ Adicionar serviço</button>
-          {adding && <div className="field-stack">
-            <SearchPicker label="Buscar serviço" placeholder="Nome, categoria ou descrição" browse rows={catalog}
-              keyOf={row => row.id} title={row => row.name} description={row => [row.category, row.suggestedAmount ? currency(row.suggestedAmount) : 'Preço a informar', row.description].filter(Boolean).join(' · ')}
-              onSelect={row => setDraft(current => current && ({ ...current, items: [...current.items, { ...blankItem, serviceId: row.id,
-                name: row.name, description: row.description ?? '', category: row.category, estimatedMinutes: row.estimatedMinutes, price: row.suggestedAmount ?? NaN }] }))}/>
-            <button className="secondary" type="button" onClick={() => setDraft({ ...draft, items: [...draft.items, { ...blankItem }] })}>Serviço personalizado</button>
-          </div>}
-          {!draft.items.length && <p className="muted">Adicione os serviços que vão entrar no orçamento.</p>}
-          {draft.items.map((row, index) => <fieldset className="quote-item field-stack" key={index}>
-            <legend>{row.name || 'Serviço personalizado'}</legend>
-            <div className="quote-item-main">
-              <Field label="Quantidade" type="number" required min="1" value={row.quantity || ''} onChange={event => item(index, { quantity: Number(event.target.value) })}/>
-              <Field label="Valor unitário (R$)" type="number" required min="0" step="0.01" value={Number.isFinite(row.price) ? row.price / 100 : ''} onChange={event => item(index, { price: parseMoney(event.target.value) })}/>
-              <p>Subtotal<br/><strong>{Number.isFinite(row.price) ? currency(row.quantity * row.price - row.discount) : 'A informar'}</strong></p>
-            </div>
-            {(row.category || row.estimatedMinutes) && <p className="muted">{[row.category, row.estimatedMinutes && row.estimatedMinutes + ' min'].filter(Boolean).join(' · ')}</p>}
-            {row.description && <p className="quote-item-description muted">{row.description}</p>}
-            {!row.serviceId && <Field label="Nome do serviço" required value={row.name} onChange={event => item(index, { name: event.target.value })}/>}
-            <details><summary>Editar descrição ou desconto</summary><div className="field-stack mt-3">
-              <label>Descrição<textarea rows={2} value={row.description} onChange={event => item(index, { description: event.target.value })}/></label>
-              <Field label="Desconto do item (R$)" type="number" min="0" step="0.01" value={row.discount / 100} onChange={event => item(index, { discount: parseMoney(event.target.value || '0') })}/>
-              <button className="secondary" type="button" onClick={() => setDraft({ ...draft, items: [...draft.items, { ...row }] })}>Duplicar item</button>
-            </div></details>
-            <button className="secondary" type="button" onClick={() => setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })}>Remover item</button>
-          </fieldset>)}
-        </section>
-        <section className="panel marketing-panel field-stack">
-          <h2>Pagamento e validade</h2>
-          <div className="filter-grid">
-            <label>Forma de pagamento<select value={draft.payment} onChange={e => setDraft({ ...draft, payment: e.target.value })}>
-              {([...new Set([...payments, draft.payment])]).map(value => <option value={value} key={value}>{value || 'A combinar'}</option>)}
-            </select></label>
-            <Field label="Validade" type="date" min={draft.issued} required value={draft.until} onChange={e => change('until', e.target.value)}/>
-            <label>Desconto geral<select value={draft.percent ? 'percent' : 'money'} onChange={e => setDraft({ ...draft, percent: e.target.value === 'percent', discount: 0 })}><option value="money">Reais</option><option value="percent">Porcentagem</option></select></label>
-            <Field label={draft.percent ? 'Desconto (%)' : 'Desconto (R$)'} type="number" min="0" step="0.01" value={draft.discount / 100} onChange={e => setDraft({ ...draft, discount: parseMoney(e.target.value || '0') })}/>
-          </div>
+        </fieldset>)}
+        <div><button className="secondary" type="button" onClick={() => setDraft({ ...draft, items: [...draft.items, { ...blankItem }] })}>Serviço personalizado</button></div>
+      </section>
+
+      <section className="panel marketing-panel field-stack">
+        <h2>3. Finalizar orçamento</h2>
+        <label>Forma de pagamento<select value={draft.payment} onChange={e => setDraft({ ...draft, payment: e.target.value })}>
+          {[...new Set([...payments, draft.payment])].map(value => <option value={value} key={value}>{value || 'A combinar'}</option>)}
+        </select></label>
+        <details><summary>Adicionar desconto ou observações</summary><div className="filter-grid mt-3">
+          <label>Tipo de desconto<select value={draft.percent ? 'percent' : 'money'} onChange={e => setDraft({ ...draft, percent: e.target.value === 'percent', discount: 0 })}><option value="money">Reais</option><option value="percent">Porcentagem</option></select></label>
+          <Field label={draft.percent ? 'Desconto (%)' : 'Desconto (R$)'} type="number" min="0" step="0.01" value={draft.discount / 100} onChange={e => setDraft({ ...draft, discount: parseMoney(e.target.value || '0') })}/>
+          <Field label="Validade" type="date" min={draft.issued} required value={draft.until} onChange={e => change('until', e.target.value)}/>
+          <Field label="Previsão de execução" type="date" value={draft.execution} onChange={e => change('execution', e.target.value)}/>
+          <Field label="Condições comerciais" value={draft.terms} onChange={e => change('terms', e.target.value)}/>
+          <Field label="Acréscimos (R$)" type="number" min="0" step="0.01" value={draft.surcharge / 100} onChange={e => setDraft({ ...draft, surcharge: parseMoney(e.target.value || '0') })}/>
           <label>Observações<textarea rows={2} value={draft.notes} onChange={e => change('notes', e.target.value)}/></label>
-          <details><summary>Informações adicionais</summary><div className="filter-grid mt-3">
-            {(['document', 'address', 'email', 'execution', 'terms'] as const).map(field => <Field key={field} label={textFields[field]}
-              type={field === 'execution' ? 'date' : field === 'email' ? 'email' : 'text'} value={draft[field]} onChange={e => change(field, e.target.value)}/>)}
-            <Field label="Acréscimos (R$)" type="number" min="0" step="0.01" value={draft.surcharge / 100} onChange={e => setDraft({ ...draft, surcharge: parseMoney(e.target.value || '0') })}/>
-          </div>
-            {registered && <button className="secondary mt-3" type="button" onClick={() => setQuick('update')}>Atualizar cadastro do cliente</button>}
-          </details>
-        </section>
-      </div>
-      <aside className="panel marketing-panel field-stack quote-summary" aria-label="Resumo financeiro">
-        <h2>Resumo financeiro</h2><p>{draft.items.length} {draft.items.length === 1 ? 'serviço' : 'serviços'}</p>
-        {amounts ? <><p>Subtotal {currency(amounts.gross)}</p><p>Descontos {currency(amounts.itemDiscount + amounts.discount)}</p>
-          {!!draft.surcharge && <p>Acréscimos {currency(draft.surcharge)}</p>}<strong className="quote-total">Total {currency(amounts.total)}</strong></>
-          : <p className="muted">Confira os valores dos serviços.</p>}
+        </div></details>
+        <div className="quote-finalize">
+          <div aria-live="polite">{amounts ? <>
+            <p>Subtotal {currency(amounts.gross)}</p>
+            {!!(amounts.itemDiscount + amounts.discount) && <p>Desconto {currency(amounts.itemDiscount + amounts.discount)}</p>}
+            {!!draft.surcharge && <p>Acréscimos {currency(draft.surcharge)}</p>}
+            <strong className="quote-total">Total {currency(amounts.total)}</strong>
+          </> : <p className="muted">Confira os serviços e os valores.</p>}</div>
+          <button className="primary" disabled={!!error}><FileText size={20}/> Gerar orçamento</button>
+        </div>
         {savingError && <p className="notice error" role="alert">{savingError}</p>}
-        <button className="primary">Salvar orçamento</button>
-        <button className="secondary" value="pdf">Salvar e visualizar PDF</button>
-        <button className="secondary" value="share">Salvar e compartilhar</button>
-        <button type="button" className="secondary" onClick={() => setDraft(undefined)}>Cancelar edição</button>
-      </aside>
+      </section>
     </form>}
     {quick && draft && <QuickQuoteRecord mode={quick} originalVehicle={vehicles.find(row => clientVehicleKey(row) === pickedVehicle)} client={{
       ...draft, phone: quick === 'customer' ? '' : linkedPhone, visits: 0,
@@ -254,7 +258,8 @@ export function Quotes() {
     }}/>}
     {detail && !draft && <section className="panel marketing-panel field-stack" id={detail.id}>
       {savingError && <p role="alert" className="notice error">{savingError}</p>}
-      <QuoteDocument quote={detail} startSharing={shareId === detail.id}/>
+      <QuoteDocument key={detail.id} quote={detail} generated={generatedId === detail.id}/>
+      <details><summary>Gerenciar orçamento</summary><div className="field-stack mt-3">
       <label>Status<select disabled={['Convertido em ordem de serviço', 'Cancelado'].includes(detail.status)} value={quoteStatus(detail)} onChange={event => setStatusOf(detail.id, event.target.value as QuoteStatus)}>
         {quoteStatuses.filter(s => s !== 'Convertido em ordem de serviço' || detail.orderId).map(s => <option key={s}>{s}</option>)}
       </select></label>
@@ -264,26 +269,48 @@ export function Quotes() {
         {!['Aprovado', 'Cancelado', 'Convertido em ordem de serviço'].includes(detail.status) && <button className="secondary" onClick={() => setStatusOf(detail.id, 'Aprovado')}>Aprovar orçamento</button>}
         {detail.status === 'Aprovado' && <button className="primary" onClick={() => convert(detail.id)}>Converter e enviar ao pátio</button>}
         {detail.orderId && <a href="/#yard-title">Ver pátio</a>}
-        {detail.status === 'Rascunho' && <button className="secondary danger-outline" onClick={() => { if (confirm('Excluir este rascunho?')) save(data => ({ ...data, quotes: data.quotes.filter(row => row.id !== detail.id || row.status !== 'Rascunho') }), () => setOpened('')); }}>Excluir rascunho</button>}
-        <button className="secondary" onClick={() => setOpened('')}>Fechar detalhe</button>
+        {detail.status === 'Rascunho' && <button className="secondary danger-outline" onClick={() => { if (confirm('Excluir este rascunho?')) save(data => ({ ...data, quotes: data.quotes.filter(row => row.id !== detail.id || row.status !== 'Rascunho') }), showHistory); }}>Excluir rascunho</button>}
       </div>
       <details><summary>Histórico de status</summary><ol>{detail.history.map((entry, i) => <li key={i}>{entry.status} · {new Date(entry.at).toLocaleString('pt-BR')}</li>)}</ol></details>
+      </div></details>
     </section>}
-    <div className="filter-grid">
-      <Field label="Buscar cliente, telefone, placa ou número" type="search" value={query} onChange={e => setQuery(e.target.value)}/>
-      <Field label="Emissão a partir de" type="date" value={start} onChange={e => setStart(e.target.value)}/>
-      <Field label="Emissão até" type="date" value={end} onChange={e => setEnd(e.target.value)}/>
-      <label>Status<select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos</option>{quoteStatuses.map(s => <option key={s}>{s}</option>)}</select></label>
-      <label>Ordenar<select value={sort} onChange={e => setSort(e.target.value)}><option value="recent">Mais recentes</option><option value="older">Mais antigos</option><option value="total">Maior valor</option></select></label>
-    </div>
-    <div className="panel marketing-panel"><p>Total {rows.length} · Pendentes {rows.filter(row => ['Pendente', 'Enviado'].includes(quoteStatus(row))).length} · Aprovados {approved.length} · Recusados {rows.filter(row => row.status === 'Recusado').length}</p>
-      <p>Orçado {currency(rows.reduce((sum, row) => sum + quoteTotal(row).total, 0))} · Aprovado {currency(approved.reduce((sum, row) => sum + quoteTotal(row).total, 0))} · Convertidos {rows.length ? numberLabel(Math.round(10000 * converted / rows.length)) : '0'}%</p></div>
-    <div className="catalog-grid">{rows.map(row => <article className="panel marketing-panel field-stack" key={row.id}>
-      <h2>#{row.number} · {row.name}</h2><p>{row.model || 'Sem veículo'} {row.plate}</p>
-      <p>{row.issued} · Validade {row.until}</p><strong>{currency(quoteTotal(row).total)} · <span className="client-plate-tag">{quoteStatus(row)}</span></strong>
-      <button className="secondary" onClick={() => { setOpened(row.id); setDraft(undefined); window.scrollTo(0, 0); }}>Visualizar orçamento</button>
-    </article>)}</div>
-    {!rows.length && <p className="muted">Nenhum orçamento para os filtros atuais.</p>}
+    {!draft && !detail && <>
+      <div><button className="primary" disabled={!!error} onClick={() => editQuote(emptyQuote(defaultDays))}><Plus size={20}/> Novo orçamento</button></div>
+      <div className="filter-grid">
+        <Field label="Buscar cliente, telefone, placa ou número" type="search" value={query} onChange={e => setQuery(e.target.value)}/>
+        <label>Status<select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos</option>{quoteStatuses.map(s => <option key={s}>{s}</option>)}</select></label>
+      </div>
+      <details><summary>Mais filtros</summary><div className="filter-grid mt-3">
+        <Field label="Emissão a partir de" type="date" value={start} onChange={e => setStart(e.target.value)}/>
+        <Field label="Emissão até" type="date" value={end} onChange={e => setEnd(e.target.value)}/>
+        <label>Ordenar<select value={sort} onChange={e => setSort(e.target.value)}><option value="recent">Mais recentes</option><option value="older">Mais antigos</option><option value="total">Maior valor</option></select></label>
+      </div></details>
+      <div className="quote-metrics">
+        {[
+          ['Orçamentos', rows.length], ['Pendentes', rows.filter(row => ['Pendente', 'Enviado'].includes(quoteStatus(row))).length],
+          ['Aprovados', approved.length], ['Recusados', rows.filter(row => row.status === 'Recusado').length],
+          ['Valor orçado', currency(rows.reduce((sum, row) => sum + quoteTotal(row).total, 0))],
+          ['Valor aprovado', currency(approved.reduce((sum, row) => sum + quoteTotal(row).total, 0))],
+          ['Conversão', (rows.length ? numberLabel(Math.round(10000 * converted / rows.length)) : '0') + '%'],
+        ].map(([label, value]) => <div className="panel" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+      </div>
+      <div className="catalog-grid">{rows.map(row => <article className="panel marketing-panel field-stack" key={row.id}>
+        <h2>#{row.number} · {row.name}</h2><p>{row.model || 'Sem veículo'} {row.plate}</p>
+        <p>{row.issued.split('-').reverse().join('/')}</p>
+        <p><strong>{currency(quoteTotal(row).total)}</strong> · {quoteStatus(row)}</p>
+        <div className="flex flex-wrap gap-2">
+          <button className="secondary" onClick={() => openQuote(row.id)}>Visualizar orçamento</button>
+          {!['Cancelado', 'Convertido em ordem de serviço'].includes(row.status) && <button className="secondary" onClick={() => editQuote(row)}>Editar</button>}
+        </div>
+      </article>)}</div>
+      {!rows.length && <p className="muted">Nenhum orçamento encontrado.</p>}
+      <details><summary>Configurar validade padrão</summary>
+        <form className="field-stack mt-2" onSubmit={event => {
+          event.preventDefault(); const form = event.currentTarget; const days = Number(fieldText(new FormData(form), 'days'));
+          save(data => ({ ...data, quoteValidityDays: days }), () => form.closest('details')?.removeAttribute('open'));
+        }}><Field label="Validade padrão em dias" name="days" type="number" min="1" max="365" required defaultValue={defaultDays}/><button className="secondary">Salvar validade</button></form>
+      </details>
+    </>}
   </div>;
 }
 
@@ -305,16 +332,71 @@ function quoteDocumentData(quote: Quote, company: ReturnType<typeof operations>[
   return { title, lines, table };
 }
 
-function QuoteDocument({ quote, startSharing }: { quote: Quote; startSharing: boolean }) {
+function QuoteDocument({ quote, generated }: { quote: Quote; generated: boolean }) {
   const { company, templates } = operations(useDatabase().db);
   const { title, lines, table } = quoteDocumentData(quote, company);
-  const message = expandTemplate(templates.quote, { nome_cliente: quote.name, numero_orcamento: String(quote.number),
-    valor_total: currency(quoteTotal(quote).total), data_validade: quote.until });
-  return <><DocumentPreview title={title} lines={lines.slice(0, 6)}/>
-    <div className="field-stack">{quote.items.map((row, i) => <div key={i} className="panel marketing-panel">
-      <strong>{row.name}</strong><p className="whitespace-pre-wrap break-words">{row.description}</p>
-      <p>{row.quantity} × {currency(row.price)} · Desconto {currency(row.discount)} · Subtotal {currency(row.quantity * row.price - row.discount)}</p>
-    </div>)}</div>
-    {lines.slice(6).filter(Boolean).map((line, i) => <p className="whitespace-pre-wrap break-words" key={i}>{line}</p>)}
-    <DocumentActions preview startSharing={startSharing} table={table} key={quote.id} title={title} lines={lines} filename={'orcamento-' + quote.number} phone={quote.phone} message={message}/></>;
+  const [file, setFile] = useState<File>();
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [whatsappOpened, setWhatsappOpened] = useState(false);
+  const [message, setMessage] = useState(() => expandTemplate(templates.quote, {
+    nome_cliente: quote.name, numero_orcamento: String(quote.number), valor_total: currency(quoteTotal(quote).total), data_validade: quote.until,
+  }));
+  // Generate only from the saved document. Retrying PDF generation never writes to the database.
+  const [document] = useState(() => ({ title, lines, table }));
+  useEffect(() => {
+    let active = true;
+    void import('../lib/documents').then(({ buildDocument }) => buildDocument(document.title, document.lines, document.table)).then(result => {
+      if (active) setFile(new File([result.blob], 'orcamento-' + quote.number + '.pdf', { type: 'application/pdf' }));
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [attempt, document, quote.number]);
+  function openPdf() {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const tab = window.open('', '_blank');
+    if (!tab) {
+      URL.revokeObjectURL(url);
+      setActionError('Permita a abertura de janelas para ver ou imprimir o PDF.');
+      return;
+    }
+    tab.opener = null;
+    tab.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  return <>
+    <h2>{generated ? 'Orçamento gerado' : 'Orçamento de serviços'}</h2>
+    <p>{quote.name} · <strong>{currency(quoteTotal(quote).total)}</strong></p>
+    {!file && !failed && <p role="status">Preparando o PDF…</p>}
+    {failed && <div className="field-stack"><p role="alert">O orçamento foi salvo. Não foi possível preparar o PDF.</p>
+      <button className="secondary" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Tentar gerar PDF novamente</button></div>}
+    {actionError && <p className="notice error" role="alert">{actionError}</p>}
+    <div className="quote-document-actions">
+      <button className="primary" disabled={!file} onClick={() => {
+        if (!file) return;
+        download(file, file.name);
+        window.open(whatsappUrl(quote.phone, message), '_blank', 'noopener,noreferrer');
+        setWhatsappOpened(true);
+      }}><MessageCircle size={20}/> Enviar pelo WhatsApp</button>
+      <button className="secondary" disabled={!file} onClick={() => { if (file) download(file, file.name); }}><Download size={20}/> Baixar PDF</button>
+      <button className="secondary" disabled={!file} onClick={openPdf}><Printer size={20}/> Imprimir</button>
+    </div>
+    {whatsappOpened && <p role="status">Anexe o PDF baixado à mensagem no WhatsApp.</p>}
+    <details><summary>Mais opções do documento</summary><div className="field-stack mt-3">
+      <label>Mensagem de WhatsApp<textarea value={message} onChange={event => setMessage(event.target.value)}/></label>
+      <p className="muted">Ao abrir o WhatsApp, anexe o PDF baixado à mensagem.</p>
+      <div className="flex flex-wrap gap-2">
+        <button className="secondary" disabled={!file} onClick={openPdf}>Visualizar PDF</button>
+        <button className="secondary" disabled={!file} onClick={() => {
+          if (file) void Promise.resolve(sendFile(file)).catch(cause => {
+            if ((cause as Error).name !== 'AbortError') setActionError('Não foi possível compartilhar o PDF.');
+          });
+        }}>Compartilhar arquivo</button>
+      </div>
+      <DocumentPreview title={title} lines={lines.slice(0, 6)}/>
+      {quote.items.map((row, i) => <p className="break-words" key={i}><strong>{row.name}</strong> · {row.quantity} × {currency(row.price)}{row.description && <><br/>{row.description}</>}</p>)}
+      {lines.slice(6).filter(Boolean).map((line, i) => <p className="whitespace-pre-wrap break-words" key={i}>{line}</p>)}
+    </div></details>
+  </>;
 }

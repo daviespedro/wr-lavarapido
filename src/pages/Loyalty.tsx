@@ -1,8 +1,8 @@
-import { CarFront, Check, Gift } from 'lucide-react';
+import { CarFront, Check, Gift, Minus, Plus } from 'lucide-react';
 import { PrintLogo } from '../components/PrintLogo';
 import { matchesCustomer } from '../lib/customer-search';
 import { clientsByPlate } from '../lib/business';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageHeading } from '../components/Layout';
 import { DocumentActions, Field, fieldText, useOperation } from '../components/operations/Shared';
 import { useDatabase } from '../lib/store';
@@ -16,7 +16,7 @@ export function Loyalty() {
   const [memberId, setMemberId] = useState(() => location.hash.slice(1));
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
-  const [adjusting, setAdjusting] = useState(false);
+  const [adjusting, setAdjusting] = useState<'add' | 'remove' | 'bulk' | null>(null);
   const adjustmentDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (adjusting) adjustmentDialog.current?.showModal();
@@ -72,7 +72,12 @@ export function Loyalty() {
         <button type="button" key={key} className="panel loyalty-metric" aria-pressed={filter === key} onClick={() => setFilter(key)}><strong>{count}</strong>{label}</button>)}
     </div>
     {detail && <section className="panel marketing-panel field-stack" id={detail.member.id}>
-      <LoyaltyDocument key={detail.member.id} phone={detail.client.phone}/>
+      <LoyaltyDocument key={detail.member.id} phone={detail.client.phone} actions={
+        <div className="loyalty-stamp-actions" role="group" aria-label="Ajustes de selos">
+          <button className="primary" type="button" onClick={() => setAdjusting('add')}><Plus size={18}/> Adicionar 1 selo</button>
+          <button className="secondary" type="button" disabled={detail.card.balance < 1} onClick={() => setAdjusting('remove')}><Minus size={18}/> Remover 1 selo</button>
+        </div>
+      }/>
       <details><summary>Histórico de movimentações</summary>
         <ul className="record-list">
           {detail.card.credit.map(row => <li key={row.id}>+{row.amount} · {row.service} · {new Date(row.at).toLocaleString('pt-BR')}</li>)}
@@ -80,27 +85,30 @@ export function Loyalty() {
           {op.redemptions.filter(row => row.memberId === detail.member.id).map(row => <li key={row.id}>Resgate {row.service} · {currency(row.discount)} · {row.responsible} · {new Date(row.at).toLocaleString('pt-BR')}{!detail.card.used.some(r => r.id === row.id) && ' · Estornado'}</li>)}
         </ul>
       </details>
-      <details><summary>Ações administrativas</summary><button className="secondary mt-2" onClick={() => setAdjusting(true)}>Ajustar créditos</button></details>
-      {adjusting && <dialog ref={adjustmentDialog} className="vehicle-dialog panel" onCancel={() => setAdjusting(false)} aria-labelledby="loyalty-adjust-title">
-        <h2 id="loyalty-adjust-title">Ajustar créditos de {detail.client.name}</h2>
+      <details><summary>Ações administrativas</summary><button className="secondary mt-2" onClick={() => setAdjusting('bulk')}>Ajustar créditos</button></details>
+      {adjusting && <dialog ref={adjustmentDialog} className="vehicle-dialog panel" onCancel={() => setAdjusting(null)} aria-labelledby="loyalty-adjust-title">
+        <h2 id="loyalty-adjust-title">{adjusting === 'add' ? 'Adicionar 1 selo' : adjusting === 'remove' ? 'Remover 1 selo' : 'Ajustar créditos'} · {detail.client.name}</h2>
         <form className="field-stack mt-3" onSubmit={event => {
           event.preventDefault();
           const f = new FormData(event.currentTarget);
-          const amount = Number(f.get('quantity')) * (f.get('direction') === 'remove' ? -1 : 1);
+          const amount = adjusting === 'add' ? 1 : adjusting === 'remove' ? -1
+            : Number(f.get('quantity')) * (f.get('direction') === 'remove' ? -1 : 1);
           const reason = fieldText(f, 'reason');
           save((data, current) => {
             const active = data.members.find(row => row.id === detail.member.id && !row.archived);
             if (!active || !Number.isSafeInteger(amount) || !amount || !reason
               || (amount < 0 && loyaltyCard(current, active).balance + amount < 0)) throw new Error('Confira a quantidade, o saldo e a justificativa.');
             return { ...data, adjustments: [...data.adjustments, { id: crypto.randomUUID(), memberId: active.id, at: new Date().toISOString(), amount, reason, responsible: localOperator }] };
-          }, () => setAdjusting(false));
+          }, () => setAdjusting(null));
         }}>
+          {adjusting === 'bulk' && <>
           <label>Ação<select name="direction"><option value="add">Adicionar créditos</option><option value="remove">Remover créditos</option></select></label>
           <Field label="Quantidade" name="quantity" type="number" min="1" max="10000" required/>
+          </>}
           <Field label="Justificativa" name="reason" required/>
           {notice && <p role="alert">{notice}</p>}
           <button className="primary">Confirmar ajuste</button>
-          <button className="secondary" type="button" onClick={() => setAdjusting(false)}>Cancelar</button>
+          <button className="secondary" type="button" onClick={() => setAdjusting(null)}>Cancelar</button>
         </form>
       </dialog>}
       <button className="secondary" onClick={() => setMemberId('')}>Fechar cartão</button>
@@ -118,7 +126,7 @@ export function Loyalty() {
   </div>;
 }
 
-export function LoyaltyDocument({ phone }: { phone: string }) {
+export function LoyaltyDocument({ phone, actions }: { phone: string; actions?: ReactNode }) {
   const { db, catalog } = useDatabase();
   const op = operations(db);
   const client = db.clients.find(row => row.phone === phone);
@@ -136,13 +144,13 @@ export function LoyaltyDocument({ phone }: { phone: string }) {
     filled + ' de ' + card.goal + ' lavagens', status, benefit, program.rules];
   const message = expandTemplate(op.templates[card.ready ? 'reward' : 'loyalty'], { nome_cliente: client.name,
     creditos: String(filled), meta: String(card.goal), restantes: String(remaining) });
-  return <><div className={`loyalty-stamp-card ${card.ready ? 'is-ready' : ''}`}>
+  return <><div className="loyalty-stamp-layout"><div className={`loyalty-stamp-card ${card.ready ? 'is-ready' : ''}`}>
     <PrintLogo/><h2>Cartão fidelidade</h2><p className="loyalty-name">{client.name}</p>
     <strong>{filled}/{card.goal} lavagens</strong>
     <div className="loyalty-stamps" aria-hidden="true">{Array.from({ length: card.goal }, (_, i) =>
       <span className={i < filled ? 'is-filled' : ''} key={i}>{i < filled ? <Check/> : <CarFront/>}</span>)}</div>
     <p className="loyalty-stamp-status">{card.ready && <Gift size={20}/>} {status} · {benefit}</p>
-  </div>
+  </div>{actions}</div>
     <DocumentActions title="Cartão fidelidade" lines={lines} filename="cartao-fidelidade-wr" image compact phone={phone} message={message}/>
   </>;
 }

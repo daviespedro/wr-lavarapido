@@ -1,0 +1,8 @@
+.supplier-page { font-size: 17px; }
+.supplier-page .primary, .supplier-page .secondary { min-height: 48px; height: auto; white-space: normal; }
+.supplier-page input, .supplier-page textarea, .supplier-page select { font-size: 16px; }
+.supplier-page summary { padding-block: 8px; cursor: pointer; }
+.supplier-card { overflow-wrap: anywhere; }
+.supplier-card h2 { font-size: 1.25rem; font-weight: 700; }
+.supplier-form { width: min(100%, 720px); }
+.supplier-actions { display: flex; flex-wrap: wrap; gap: 8px; }

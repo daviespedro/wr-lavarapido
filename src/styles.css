@@ -446,3 +446,7 @@ select option { color: var(--text); background: var(--surface-2); }
   .quote-flow { grid-template-columns: minmax(0, 1fr) minmax(240px, 290px); }
   .quote-summary { position: sticky; top: 18px; }
 }
+
+.loyalty-stamp-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.loyalty-stamp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.loyalty-stamp-actions button { min-height: 44px; }
